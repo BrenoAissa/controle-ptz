@@ -114,7 +114,7 @@ namespace ControlePTZ.Testes
         }
 
         [Fact]
-        public void Painel_que_some_no_meio_do_movimento_deixa_a_camera_parada()
+        public async Task Painel_que_some_no_meio_do_movimento_deixa_a_camera_parada()
         {
             var relogio = Stopwatch.StartNew();
             var tomadas = new Tomadas(() => relogio.ElapsedMilliseconds);
@@ -123,13 +123,13 @@ namespace ControlePTZ.Testes
             Task<int> motor = Task.Run(() => ProcessoMotor.Rodar(entrada, TextWriter.Null, tomadas));
 
             entrada.Escrever(new Pedido { Tipo = "abrir", Id = "auto" });
-            for (int i = 0; i < 6; i++) { Thread.Sleep(100); entrada.Escrever(new Pedido { Tipo = "mover", X = 1 }); }
-            Thread.Sleep(50);
+            for (int i = 0; i < 6; i++) { await Task.Delay(100); entrada.Escrever(new Pedido { Tipo = "mover", X = 1 }); }
+            await Task.Delay(50);
             Gravadora camera = ptz.Aberta;
             Assert.NotEqual(0, camera.Giros(Eixo.Pan).Last().Valor);
 
             entrada.Fechar();
-            Assert.True(motor.Wait(3000));
+            Assert.Same(motor, await Task.WhenAny(motor, Task.Delay(3000)));
             Assert.Equal(0, camera.Giros(Eixo.Pan).Last().Valor);
         }
 

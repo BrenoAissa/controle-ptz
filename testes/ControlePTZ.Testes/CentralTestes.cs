@@ -731,7 +731,7 @@ namespace ControlePTZ.Testes
                 a.Esperar(10000); a.Tela("testar"); a.Esperar(60000); Ouvir();
 
                 Assert.True(falas.Count > 20, string.Join(" | ", falas));
-                Assert.Empty(falas.Where(f => System.Text.RegularExpressions.Regex.IsMatch(dasCenas.Aggregate(f, (x, e) => x.Replace(e, "")), @"[\u2190-\u21FF\u2300-\u27BF\u2B00-\u2BFF\uFE0F]|[\uD83C-\uD83E][\uDC00-\uDFFF]")));
+                Assert.DoesNotContain(falas, f => System.Text.RegularExpressions.Regex.IsMatch(dasCenas.Aggregate(f, (x, e) => x.Replace(e, "")), @"[\u2190-\u21FF\u2300-\u27BF\u2B00-\u2BFF\uFE0F]|[\uD83C-\uD83E][\uDC00-\uDFFF]"));
             }
         }
 
