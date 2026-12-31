@@ -1,0 +1,100 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using ControlePTZ.Motor;
+
+namespace ControlePTZ.Nucleo
+{
+    public sealed class Cena
+    {
+        public string Emoji { get; set; }
+        public string Nome { get; set; }
+    }
+
+    public sealed class Presets
+    {
+        /// <summary>Número da tecla → nome e emoji.</summary>
+        public Dictionary<string, Cena> Cenas { get; set; } = new Dictionary<string, Cena>();
+
+        /// <summary>Modelo da câmera → número da tecla → posição. Outra câmera tem outros números.</summary>
+        public Dictionary<string, Dictionary<string, Posicao>> Posicoes { get; set; } = new Dictionary<string, Dictionary<string, Posicao>>();
+    }
+
+    public sealed class Config
+    {
+        public int Velocidade { get; set; } = 1;
+        public bool Fixa { get; set; }
+        /// <summary>Câmera escolhida na lista, ou "auto".</summary>
+        public string Camera { get; set; } = MotorCamera.Automatica;
+        public string UltimaChave { get; set; }
+        /// <summary>Último endereço VISCA pela rede, para alternar com o USB sem digitar de novo.</summary>
+        public string Rede { get; set; }
+        public Dictionary<string, Dictionary<string, int>> Ajustes { get; set; } = new Dictionary<string, Dictionary<string, int>>();
+        public Dictionary<string, string> Imagem { get; set; } = new Dictionary<string, string>();
+        /// <summary>Modelo da câmera → eixos em que a seta sai ao contrário: "x", "y" ou "xy".</summary>
+        public Dictionary<string, string> Trocados { get; set; } = new Dictionary<string, string>();
+    }
+
+    /// <summary>
+    /// Guarda os arquivos de um jeito que sobrevive a queda de energia: escreve ao lado, troca de uma vez
+    /// e mantém as últimas versões em "copias".
+    /// </summary>
+    public sealed class Armazem
+    {
+        private const int Copias = 5;
+        private readonly string _pasta;
+
+        public Armazem(string pasta) => _pasta = pasta;
+
+        /// <summary>O que contar à pessoa se algum arquivo estava estragado.</summary>
+        public string Aviso { get; private set; }
+
+        public T Ler<T>(string nome) where T : class
+        {
+            string principal = Principal(nome);
+            if (!File.Exists(principal) && !File.Exists(Copia(nome, 1))) return null;
+            T valor = Tentar<T>(principal);
+            if (valor != null) return valor;
+
+            if (File.Exists(principal)) File.Copy(principal, Path.Combine(_pasta, nome + "-estragado.json"), true);
+            for (int i = 1; i <= Copias; i++)
+            {
+                valor = Tentar<T>(Copia(nome, i));
+                if (valor == null) continue;
+                File.Copy(Copia(nome, i), principal, true);
+                Aviso = $"O arquivo {nome}.json estava estragado. Usei a cópia de segurança anterior.";
+                return valor;
+            }
+            Aviso = $"O arquivo {nome}.json estava estragado e não havia cópia boa. Será preciso gravar de novo.";
+            return null;
+        }
+
+        public void Gravar(string nome, object valor)
+        {
+            Directory.CreateDirectory(_pasta);
+            string principal = Principal(nome), novo = principal + ".novo";
+            byte[] dados = Encoding.UTF8.GetBytes(Json.Escrever(valor));
+            using (var arquivo = new FileStream(novo, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                arquivo.Write(dados, 0, dados.Length);
+                arquivo.Flush(true);
+            }
+            if (!File.Exists(principal)) { File.Move(novo, principal); return; }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(Copia(nome, 1)));
+            for (int i = Copias - 1; i >= 1; i--)
+                if (File.Exists(Copia(nome, i))) File.Copy(Copia(nome, i), Copia(nome, i + 1), true);
+            File.Replace(novo, principal, Copia(nome, 1));
+        }
+
+        private string Principal(string nome) => Path.Combine(_pasta, nome + ".json");
+        private string Copia(string nome, int numero) => Path.Combine(_pasta, "copias", $"{nome}-{numero}.json");
+
+        private static T Tentar<T>(string caminho) where T : class
+        {
+            try { return File.Exists(caminho) ? Json.Ler<T>(File.ReadAllText(caminho)) : null; }
+            catch (Exception e) when (e is ArgumentException || e is InvalidOperationException || e is IOException) { return null; }
+        }
+    }
+}

@@ -1,0 +1,257 @@
+using System;
+using System.ComponentModel;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using ControlePTZ.Motor;
+using ControlePTZ.Nucleo;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+namespace ControlePTZ.Windows
+{
+    public sealed class LugarDaJanela
+    {
+        public int X { get; set; }
+        public int Y { get; set; }
+        public int Largura { get; set; }
+        public int Altura { get; set; }
+        public bool Cheia { get; set; }
+    }
+
+    /// <summary>A janela só mostra: quem decide é a <see cref="Central"/>, em outra thread.</summary>
+    internal sealed class Janela : Form
+    {
+        private const int LarguraPadrao = 430, AlturaPadrao = 830, LarguraMinima = 300, AlturaMinima = 330;
+
+        public static readonly uint MensagemMostrar = Nativo.RegisterWindowMessage("ControlePTZ.Mostrar");
+
+        private readonly Regente _regente;
+        private readonly GanchoTeclado _gancho;
+        private readonly Armazem _armazem;
+        private readonly Registro _registro;
+        private readonly string _pastaLocal;
+        private Tema _tema = Tema.DoWindows();
+        private WebView2 _tela;
+        private bool _prontaParaReceber;
+        private string _pendente;
+        private int _agendado, _quedas;
+        private bool _modo = true;
+
+        public Janela(Regente regente, GanchoTeclado gancho, Armazem armazem, Registro registro, string pastaLocal)
+        {
+            _regente = regente;
+            _gancho = gancho;
+            _armazem = armazem;
+            _registro = registro;
+            _pastaLocal = pastaLocal;
+
+            Text = "Controle PTZ";
+            AutoScaleMode = AutoScaleMode.None;
+            KeyPreview = false;
+            using (Stream icone = Recurso("icone.ico")) Icon = new Icon(icone);
+            StartPosition = FormStartPosition.Manual;
+            double escala = Nativo.GetDpiForSystem() / 96.0;
+            MinimumSize = new Size((int)(LarguraMinima * escala), (int)(AlturaMinima * escala));
+            Arrumar(armazem.Ler<LugarDaJanela>("janela"), escala);
+            _regente.Mudou += AoMudar;
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            Vestir();
+        }
+
+        /// <summary>Usa o tema e a cor de destaque do Windows, na abertura e quando a pessoa troca.</summary>
+        private void Vestir()
+        {
+            _tema = Tema.DoWindows();
+            BackColor = _tema.Fundo;
+            Nativo.PintarBarra(Handle, _tema.Escuro, _tema.Fundo);
+            if (!_prontaParaReceber) return;
+            _tela.DefaultBackgroundColor = _tema.Fundo;
+            _tela.CoreWebView2.ExecuteScriptAsync($"vestir('{_tema.DestaqueNoClaro}','{_tema.DestaqueNoEscuro}')");
+        }
+
+        protected override async void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);
+            await AbrirTela();
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            base.OnFormClosing(e);
+            Rectangle r = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+            try
+            {
+                _armazem.Gravar("janela", new LugarDaJanela { X = r.X, Y = r.Y, Largura = r.Width, Altura = r.Height, Cheia = WindowState == FormWindowState.Maximized });
+            }
+            catch (Exception x) when (x is IOException || x is UnauthorizedAccessException) { _registro.Escrever("Não guardei o lugar da janela: " + x.Message); }
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == (int)MensagemMostrar)
+            {
+                if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+                Activate();
+                return;
+            }
+            if (m.Msg == Nativo.MensagemDpiMudou)
+            {
+                var r = (Nativo.Retangulo)Marshal.PtrToStructure(m.LParam, typeof(Nativo.Retangulo));
+                const uint semMudarOrdem = 0x4, semAtivar = 0x10;
+                Nativo.SetWindowPos(Handle, IntPtr.Zero, r.Esquerda, r.Topo, r.Direita - r.Esquerda, r.Base - r.Topo, semMudarOrdem | semAtivar);
+            }
+            base.WndProc(ref m);
+            if (m.Msg == Nativo.MensagemAjusteMudou && m.LParam != IntPtr.Zero && Marshal.PtrToStringAuto(m.LParam) == "ImmersiveColorSet") Vestir();
+        }
+
+        public static Stream Recurso(string nome) => Assembly.GetExecutingAssembly().GetManifestResourceStream(nome);
+
+        /// <summary>Volta para onde estava, desde que ainda exista um monitor ali.</summary>
+        private void Arrumar(LugarDaJanela lugar, double escala)
+        {
+            Rectangle area = Screen.PrimaryScreen.WorkingArea;
+            if (lugar != null)
+            {
+                var antes = new Rectangle(lugar.X, lugar.Y, Math.Max(lugar.Largura, MinimumSize.Width), Math.Max(lugar.Altura, MinimumSize.Height));
+                var barra = new Rectangle(antes.X + 40, antes.Y, Math.Max(40, antes.Width - 200), 30);
+                if (Screen.AllScreens.Any(s => Rectangle.Intersect(s.WorkingArea, barra).Width > 60 && Rectangle.Intersect(s.WorkingArea, barra).Height > 10))
+                {
+                    Bounds = antes;
+                    if (lugar.Cheia) WindowState = FormWindowState.Maximized;
+                    return;
+                }
+            }
+            int largura = Math.Min(area.Width, (int)(LarguraPadrao * escala)), altura = Math.Min(area.Height, (int)(AlturaPadrao * escala));
+            Bounds = new Rectangle(area.Right - largura, area.Top + (area.Height - altura) / 2, largura, altura);
+        }
+
+        // ---------- tela ----------
+
+        private async Task AbrirTela()
+        {
+            _prontaParaReceber = false;
+            try
+            {
+                CoreWebView2Environment.SetLoaderDllFolderPath(ExtrairCarregador());
+                CoreWebView2Environment ambiente = await CoreWebView2Environment.CreateAsync(null, Path.Combine(_pastaLocal, "tela"));
+                _tela = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = _tema.Fundo };
+                Controls.Add(_tela);
+                await _tela.EnsureCoreWebView2Async(ambiente);
+
+                CoreWebView2 web = _tela.CoreWebView2;
+                web.Settings.AreDevToolsEnabled = false;
+                web.Settings.AreDefaultContextMenusEnabled = false;
+                web.Settings.AreBrowserAcceleratorKeysEnabled = false;
+                web.Settings.IsZoomControlEnabled = false;
+                web.Settings.IsPinchZoomEnabled = false;
+                web.Settings.IsSwipeNavigationEnabled = false;
+                web.Settings.IsStatusBarEnabled = false;
+                web.Settings.IsGeneralAutofillEnabled = false;
+                web.NewWindowRequested += (s, e) => e.Handled = true;
+                web.WebMessageReceived += (s, e) => AoTocar(e.WebMessageAsJson);
+                web.ProcessFailed += AoCair;
+                using (var leitor = new StreamReader(Recurso("painel.html"))) web.NavigateToString(leitor.ReadToEnd());
+            }
+            catch (WebView2RuntimeNotFoundException)
+            {
+                Explicar("Falta o WebView2, uma parte do Windows que desenha esta tela.\n\nAbra o Windows Update, instale as atualizações e tente de novo.");
+            }
+            catch (Exception e) when (e is COMException || e is IOException || e is UnauthorizedAccessException || e is InvalidOperationException)
+            {
+                _registro.Escrever("A tela não abriu: " + e);
+                Explicar("A tela não abriu.\n\n" + e.Message);
+            }
+        }
+
+        private void Explicar(string texto)
+        {
+            Controls.Clear();
+            Controls.Add(new Label
+            {
+                Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, Padding = new Padding(24), ForeColor = _tema.Texto,
+                Font = new Font("Segoe UI", 11), Text = texto + "\n\nO teclado numérico e as setas continuam funcionando com a câmera."
+            });
+        }
+
+        /// <summary>O WebView2 traz uma DLL nativa, e o Windows só carrega DLL nativa de um arquivo no disco.</summary>
+        private string ExtrairCarregador()
+        {
+            string pasta = Path.Combine(_pastaLocal, "nativo", Regente.Versao);
+            string arquivo = Path.Combine(pasta, "WebView2Loader.dll");
+            using (Stream origem = Recurso("nativo.WebView2Loader.dll"))
+            {
+                if (File.Exists(arquivo) && new FileInfo(arquivo).Length == origem.Length) return pasta;
+                Directory.CreateDirectory(pasta);
+                using (FileStream destino = File.Create(arquivo)) origem.CopyTo(destino);
+            }
+            return pasta;
+        }
+
+        private async void AoCair(object quem, CoreWebView2ProcessFailedEventArgs e)
+        {
+            if (e.ProcessFailedKind != CoreWebView2ProcessFailedKind.BrowserProcessExited
+                && e.ProcessFailedKind != CoreWebView2ProcessFailedKind.RenderProcessExited
+                && e.ProcessFailedKind != CoreWebView2ProcessFailedKind.RenderProcessUnresponsive) return;
+            _registro.Escrever("A tela caiu: " + e.ProcessFailedKind);
+            if (++_quedas > 5) { Explicar("A tela parou de abrir. Feche e abra o Controle PTZ."); return; }
+            await Task.Delay(300);
+            if (IsDisposed) return;
+            WebView2 velha = _tela;
+            Controls.Clear();
+            velha?.Dispose();
+            await AbrirTela();
+        }
+
+        private void AoMudar(EstadoPainel estado, string json)
+        {
+            Interlocked.Exchange(ref _pendente, json);
+            _modo = estado.Modo;
+            bool fixa = estado.Fixa;
+            if (Interlocked.Exchange(ref _agendado, 1) == 1 || !IsHandleCreated) { if (!IsHandleCreated) _agendado = 0; return; }
+            try { BeginInvoke((Action)(() => { _agendado = 0; if (TopMost != fixa) TopMost = fixa; Mostrar(); })); }
+            catch (InvalidOperationException) { _agendado = 0; }
+        }
+
+        private void Mostrar()
+        {
+            if (!_prontaParaReceber) return;
+            string json = Interlocked.Exchange(ref _pendente, null);
+            if (json != null) _tela.CoreWebView2.PostWebMessageAsJson(json);
+        }
+
+        private void AoTocar(string mensagem)
+        {
+            AcaoPainel acao = Json.Ler<AcaoPainel>(mensagem);
+            switch (acao.A)
+            {
+                case "pronta":
+                    _prontaParaReceber = true;
+                    Vestir();
+                    _regente.Repetir();
+                    break;
+                case "modo":
+                    if (_gancho == null) _regente.Postar(c => c.DefinirModo(!_modo));
+                    else if (!Nativo.ApertarNumLock()) _registro.Escrever("O Windows recusou o Num Lock do painel.");
+                    break;
+                case "digitando":
+                    if (_gancho != null) _gancho.Digitando = acao.D;
+                    break;
+                case "copiar":
+                    try { Clipboard.SetDataObject(acao.V ?? "", true, 10, 100); }
+                    catch (ExternalException e) { _registro.Escrever("Não copiei: " + e.Message); }
+                    break;
+                default: _regente.Postar(c => c.Acao(acao)); break;
+            }
+        }
+    }
+}

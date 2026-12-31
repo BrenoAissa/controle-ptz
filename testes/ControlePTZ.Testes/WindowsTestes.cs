@@ -1,0 +1,46 @@
+using System.Diagnostics;
+using ControlePTZ.Windows;
+using Xunit;
+
+namespace ControlePTZ.Testes
+{
+    public class WindowsTestes
+    {
+        /// <summary>AccentPalette do azul de fábrica: três tons claros, o da pessoa, três escuros e um de reserva.</summary>
+        private static readonly byte[] Azul =
+        {
+            0x99, 0xEB, 0xFF, 0, 0x4C, 0xC2, 0xFF, 0, 0x00, 0x91, 0xF8, 0, 0x00, 0x78, 0xD4, 0,
+            0x00, 0x67, 0xC0, 0, 0x00, 0x3E, 0x92, 0, 0x00, 0x1A, 0x68, 0, 0xF7, 0x63, 0x0C, 0
+        };
+
+        [Fact]
+        public void Destaque_usa_os_mesmos_tons_dos_programas_do_Windows()
+        {
+            var verde = (byte[])Azul.Clone();
+            verde[4 * 4] = 0x0F; verde[4 * 4 + 1] = 0x7B; verde[4 * 4 + 2] = 0x0F;
+            Assert.Equal(new[] { "#0F7B0F", "#4CC2FF" }, new[] { new Tema(true, verde).DestaqueNoClaro, new Tema(true, verde).DestaqueNoEscuro });
+        }
+
+        [Fact]
+        public void Sem_a_paleta_do_Windows_fica_o_azul_de_fabrica()
+        {
+            foreach (byte[] ruim in new[] { null, new byte[0], new byte[7] })
+                Assert.Equal(new[] { "#0067C0", "#4CC2FF" }, new[] { new Tema(false, ruim).DestaqueNoClaro, new Tema(false, ruim).DestaqueNoEscuro });
+        }
+
+        [Fact]
+        public void Fundo_da_janela_segue_o_tema()
+        {
+            Assert.Equal(0xF3, new Tema(true, Azul).Fundo.R);
+            Assert.Equal(0x20, new Tema(false, Azul).Fundo.R);
+        }
+
+        [Fact]
+        public void Programa_de_outra_conta_do_Windows_tambem_esconde_as_teclas()
+        {
+            Process[] doSistema = Process.GetProcessesByName("csrss");
+            Assert.NotEmpty(doSistema);
+            foreach (Process p in doSistema) Assert.True(Nativo.Elevado((uint)p.Id));
+        }
+    }
+}

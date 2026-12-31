@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Controle PTZ</title>
+<style>
+/* Letra, ícones, medidas e cores são os do Windows 11, para o painel parecer parte dele.
+   Regra das cores: destaque cheio só na cena em que a câmera está. O que fica ligado tem o traço da barra de tarefas. */
+:root{color-scheme:light dark;--destaque-claro:#0067c0;--destaque-escuro:#4cc2ff;
+ --fundo:#f3f3f3;--texto:#000000e4;--fraco:#0000009e;--apagado:#0000005c;
+ --tecla:#fff;--funcao:#f9f9f9;--botao:#ffffffb3;--sobre:#f6f6f6;--aperta:#e9e9e9;--sutil:#0000000b;
+ --traco:#0000000f;--borda:#00000029;--trilho:#00000072;--bola:#fff;--escrita:#fff;
+ --destaque:var(--destaque-claro);--no-destaque:#fff;
+ --erro:#c42b1c;--erro-fundo:#fde7e9;--atencao:#9d5d00;--atencao-fundo:#fff4ce;--certo:#0f7b0f;--sem-posicao:grayscale(1) opacity(.6);
+ --letra:"Segoe UI Variable Text","Segoe UI",sans-serif;--titulo:"Segoe UI Variable Display","Segoe UI",sans-serif;--miuda:"Segoe UI Variable Small","Segoe UI",sans-serif;
+ --icone:"Segoe Fluent Icons","Segoe MDL2 Assets";--figura:"Segoe UI Emoji",sans-serif}
+@media(prefers-color-scheme:dark){:root{
+ --fundo:#202020;--texto:#fff;--fraco:#ffffffc5;--apagado:#ffffff5d;
+ --tecla:#3b3b3b;--funcao:#2d2d2d;--botao:#ffffff0f;--sobre:#434343;--aperta:#282828;--sutil:#ffffff0f;
+ --traco:#ffffff12;--borda:#ffffff18;--trilho:#ffffff8b;--bola:#454545;--escrita:#1f1f1f;
+ --destaque:var(--destaque-escuro);--no-destaque:#000;
+ --erro:#ff99a4;--erro-fundo:#442726;--atencao:#fce100;--atencao-fundo:#433519;--certo:#6ccb5f;--sem-posicao:grayscale(1) brightness(1.7) opacity(.6)}}
+*{box-sizing:border-box;min-width:0;margin:0}
+html,body{height:100%;overflow:hidden}
+body{background:var(--fundo);color:var(--texto);font:400 14px/20px var(--letra);user-select:none;-webkit-user-select:none;cursor:default}
+button,input{font:inherit;color:inherit}
+button{cursor:default;touch-action:none;padding:0;border:0;background:none;border-radius:4px}
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--texto);outline-offset:1px}
+.ic{font-family:var(--icone);font-weight:400;font-size:16px;line-height:1;font-style:normal}
+
+/* ligado e desligado: o mesmo traço que marca o programa aberto na barra de tarefas */
+.liga{position:relative}
+.liga::after{content:"";position:absolute;left:50%;bottom:3px;width:6px;height:3px;margin-left:-3px;border-radius:2px;background:var(--trilho);transition:width .12s,margin .12s}
+.liga[aria-pressed=true]::after{width:16px;margin-left:-8px;background:var(--destaque)}
+
+.app{display:flex;flex-direction:column}
+.barra{display:flex;align-items:center;gap:2px;padding:2px 8px 0}
+.barra button{width:40px;height:36px}
+.barra button:hover{background:var(--sutil)}
+.barra .liga[aria-pressed=false]::after{opacity:0}
+.barra .camera{width:auto;margin-right:auto;display:flex;align-items:center;gap:10px;padding:0 10px 0 8px}
+.camera span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.camera .ic:last-child{font-size:10px;color:var(--fraco)}
+.aviso{display:flex;align-items:center;gap:12px;margin:4px 12px;padding:8px 8px 8px 14px;border-radius:4px;border:1px solid var(--traco);background:var(--erro-fundo)}
+.aviso .ic{color:var(--erro)}
+.aviso.leve{background:var(--atencao-fundo)}.aviso.leve .ic{color:var(--atencao)}
+.aviso span{flex:1}
+.visor{display:flex;align-items:center;gap:12px;height:52px;padding:0 12px 0 16px}
+.visor output{flex:1;font:600 20px/28px var(--titulo);max-height:40px;overflow:hidden}
+.visor output.longa{font:400 14px/20px var(--letra)}
+
+.b{height:32px;padding:0 12px;background:var(--botao);border:1px solid var(--traco);border-bottom-color:var(--borda);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.b:hover{background:var(--sobre)}
+.b:active{background:var(--aperta);color:var(--fraco);border-bottom-color:var(--traco)}
+.b.forte{background:var(--destaque);color:var(--no-destaque);border-color:transparent}
+.b.forte:hover{opacity:.9}.b.forte:active{opacity:.8}
+.b:disabled,.b:disabled:hover,.b:disabled:active{background:none;color:var(--apagado);border-color:var(--traco)}
+
+/* o que esta conexão não faz: apagado, sem relevo, sem clique e com um cadeado no lugar do ícone */
+.sem,.sem *{cursor:not-allowed}
+.b.sem::after,.k.sem::after{opacity:0}
+.b.sem:not(.ic)::before,.par.sem span::before,.zoom.sem span::before,.rotulo.sem::before{content:"\E72E";font:400 12px/1 var(--icone);margin-right:7px}
+.par.sem .b::before{content:none!important}
+.k.sem b{visibility:hidden}
+.k.sem::before{content:"\E72E";position:absolute;right:.6em;top:.6em;font:400 clamp(13px,min(4.2cqh,3.5cqw),26px)/1 var(--icone)}
+.k.sem.afunda::before{animation:nega .24s}
+@keyframes nega{25%{translate:-3px}50%{translate:3px}75%{translate:-2px}}
+
+.corpo{flex:1;min-height:0;display:grid;gap:14px;padding:0 12px 12px;grid-template:minmax(0,1fr) auto/minmax(0,1fr)}
+.duas .corpo{grid-template:minmax(0,1fr)/minmax(0,1fr) clamp(330px,38%,440px);gap:20px}
+
+.teclas{container-type:size;min-height:296px;display:grid;grid-template:repeat(5,minmax(0,1fr))/repeat(4,minmax(0,1fr));gap:4px}
+.k{position:relative;overflow:hidden;text-align:left;background:var(--tecla);border:1px solid var(--traco);border-bottom-color:var(--borda)}
+.k:hover{background:var(--sobre)}
+.k.afunda,.k:active{background:var(--aperta);border-bottom-color:var(--traco)}
+.k kbd,.k b,.k span{position:absolute}
+.k kbd{left:.6em;top:.4em;font:600 clamp(13px,min(4.5cqh,3.6cqw),24px)/1.25 var(--letra);color:var(--fraco)}
+.k b{right:.32em;top:.24em;font:400 clamp(20px,min(7.6cqh,6cqw),58px)/1.15 var(--figura)}
+.k b.ic{right:.6em;top:.6em;font:400 clamp(15px,min(5cqh,4.2cqw),32px)/1 var(--icone)}
+.k span{left:.65em;right:.3em;bottom:.8em;font:400 clamp(12px,min(4.3cqh,3.5cqw),22px)/1.25 var(--letra);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.k i{position:absolute;left:0;bottom:0;height:3px;width:0;background:var(--destaque)}
+.k.segura i{width:100%;transition:width 1s linear}
+[data-k=Mais],[data-k=Enter]{grid-row:span 2}
+[data-k=N0]{grid-column:span 2}
+.k:not(.p){background:var(--funcao)}
+.k:not(.p):hover{background:var(--sobre)}
+.k:not(.p).afunda,.k:not(.p):active{background:var(--aperta)}
+.k.liga::after{left:8px;margin-left:0;bottom:4px}
+.k.vazia b{filter:var(--sem-posicao)}
+.k.vazia span,.k.livre span{color:var(--fraco)}
+.k.livre{background:none;border-color:var(--traco)}
+.k.k:disabled,.k.k:disabled:hover{background:none;border-color:var(--traco);color:var(--apagado)}
+.k:disabled :is(kbd,span){color:inherit}
+.k[aria-current=true]{background:var(--destaque);color:var(--no-destaque);border-color:transparent}
+.k[aria-current=true] kbd{color:inherit}
+.k[aria-current=true] i{background:var(--no-destaque)}
+.app.solto .k:not([data-k=NumLock]) kbd{opacity:.35}
+.app.edita .k:not(.p){opacity:.4}
+.k[aria-selected=true]{outline:2px solid var(--destaque);outline-offset:-2px}
+.k[aria-selected=true][aria-current=true]{outline-color:var(--texto)}
+.app.fora .k b{opacity:.5}
+.app.fora .controles :is(span,output){color:var(--apagado)}
+.app.fora .bola{--destaque:var(--trilho);opacity:.5}
+
+.dir{position:relative}
+.dir.coberta .controles{visibility:hidden}
+.controles{display:grid;gap:14px}
+.mira{display:grid;grid-template-columns:128px minmax(0,1fr);gap:20px;align-items:center}
+.mesa{position:relative;height:128px;border-radius:50%;background:var(--funcao);border:1px solid var(--borda)}
+.mesa button{position:absolute;width:40px;height:36px;font-size:12px;color:var(--fraco)}
+.mesa button:enabled:hover{background:var(--sutil)}
+.mesa button.afunda{color:var(--destaque)}
+.mesa.sem{background:none}.mesa button:disabled{color:var(--apagado)}
+.mesa.sem .bola{background:none;box-shadow:none;border-color:var(--traco);display:grid;place-items:center;color:var(--apagado)}
+.mesa.sem .bola::before{content:"\E72E";font:400 18px/1 var(--icone)}
+.mesa .c{left:43px;top:2px}.mesa .b2{left:43px;bottom:2px}.mesa .e{left:0;top:45px}.mesa .d{right:0;top:45px}
+/* a mesma bolinha dos controles deslizantes do Windows, só que anda nos dois sentidos */
+.bola{position:absolute;left:39px;top:39px;width:48px;height:48px;border-radius:50%;border:1px solid var(--borda);touch-action:none;
+ background:radial-gradient(circle,var(--destaque) 0 13px,var(--bola) 14px);box-shadow:0 2px 4px #00000024}
+.bola:active{background:radial-gradient(circle,var(--destaque) 0 10px,var(--bola) 11px)}
+.ajustes{display:grid;gap:4px}
+.seg{display:flex;height:32px;border-radius:4px;border:1px solid var(--traco);background:var(--sutil);margin-bottom:8px}
+.seg button{flex:1;margin:-1px}
+.seg .liga[aria-pressed=false]::after{opacity:0}
+.seg button:enabled:hover{background:var(--sutil)}
+.seg button:disabled{color:var(--apagado);background:none!important;border-color:transparent!important}.seg button:disabled::after{opacity:0}
+.seg [aria-pressed=true]{background:var(--tecla)!important;border:1px solid var(--traco);border-bottom-color:var(--borda)}
+.zoom{display:grid;grid-template-columns:1fr auto}
+.zoom output{color:var(--fraco)}
+.zoom.sem,.par.sem span,.rotulo.sem{color:var(--apagado)}
+.zoom input{grid-column:span 2;appearance:none;width:100%;height:28px;margin:0;background:none;--v:0%}
+.zoom input::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(to right,var(--destaque) var(--v),var(--trilho) var(--v))}
+.zoom input::-webkit-slider-thumb{appearance:none;width:20px;height:20px;margin-top:-8px;border-radius:50%;border:1px solid var(--borda);background:radial-gradient(circle,var(--destaque) 0 5.5px,var(--bola) 6px)}
+.zoom input:hover::-webkit-slider-thumb{background:radial-gradient(circle,var(--destaque) 0 6.5px,var(--bola) 7px)}
+.zoom input:active::-webkit-slider-thumb{background:radial-gradient(circle,var(--destaque) 0 4.5px,var(--bola) 5px)}
+.zoom input:disabled{--destaque:var(--trilho);opacity:.5}
+.quatro{display:grid;grid-template-columns:1fr 1fr;gap:8px 20px}
+.par{display:flex;align-items:center;gap:4px}
+.par span{flex:1}
+.par .b{min-width:40px;padding:0 9px}
+.tres{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+
+/* páginas que entram no lugar dos controles */
+.folha{position:absolute;inset:0;display:flex;flex-direction:column;gap:10px;background:var(--fundo)}
+.folha header{display:flex;align-items:center;justify-content:space-between}
+.folha h2{font:600 20px/28px var(--titulo)}
+.folha header .ic{width:32px;height:32px;font-size:12px}
+.folha header .ic:hover{background:var(--sutil)}
+.folha p{color:var(--fraco)}
+.pe{display:flex;gap:8px;margin-top:auto}.pe .b{flex:1}
+.linha{display:flex;gap:8px;align-items:center}
+.escreve{flex:1;height:32px;padding:0 11px;background:var(--botao);border:1px solid var(--traco);border-bottom-color:var(--trilho);border-radius:4px;user-select:text;outline:0}
+.escreve:focus{background:var(--escrita);border-bottom:2px solid var(--destaque)}
+.escreve:disabled{color:var(--apagado);border-bottom-color:var(--traco)}
+.escreve::placeholder{color:var(--fraco)}
+.folha header h2{margin-right:auto}
+.folha header{gap:4px}
+.folha header .liga{width:36px;font-size:16px}
+.folha header .liga[aria-pressed=false]::after{opacity:0}
+.folha header .liga:disabled{color:var(--apagado);background:none}
+.visca{display:grid;gap:6px}.visca strong{font-weight:600}
+#porta{flex:0 0 100px}
+.emojis{display:grid;grid-template-columns:repeat(8,1fr);gap:2px}
+.emojis button{height:36px;font:400 20px/1 var(--figura)}
+.emojis button:hover{background:var(--sutil)}
+.emojis button:disabled{opacity:.35}
+.emojis [aria-pressed=true]{background:var(--tecla);outline:2px solid var(--destaque);outline-offset:-2px}
+.lista{overflow:auto;display:grid;gap:2px;flex:0 1 auto}
+.lista button{position:relative;display:flex;align-items:center;gap:12px;height:34px;padding:0 12px;text-align:left}
+.lista button:hover,.lista [aria-pressed=true]{background:var(--sutil)}
+.lista [aria-pressed=true]::before{content:"";position:absolute;left:0;top:9px;width:3px;height:16px;border-radius:2px;background:var(--destaque)}
+.lista::-webkit-scrollbar,.relato::-webkit-scrollbar{width:6px}
+.lista::-webkit-scrollbar-thumb,.relato::-webkit-scrollbar-thumb{background:var(--trilho);border-radius:3px}
+.trilho{height:3px;border-radius:2px;background:var(--borda)}.trilho i{display:block;height:100%;border-radius:2px;background:var(--destaque);transition:width .3s}
+.relato{flex:1;min-height:0;overflow:auto;user-select:text;cursor:text}
+.relato div{padding-left:26px;position:relative}
+.relato .ic{position:absolute;left:0;top:3px;font-size:14px}
+.relato .bom .ic{color:var(--certo)}.relato .talvez .ic{color:var(--atencao)}.relato .ruim .ic{color:var(--erro)}
+.atalhos{display:grid;grid-template-columns:auto 1fr;gap:8px 16px}
+.atalhos dt{font-weight:600}.atalhos dd{color:var(--fraco)}
+@media(prefers-reduced-motion:reduce){.liga::after,.trilho i{transition:none}.k.sem::before{animation:none!important}}
+@media(forced-colors:active){.k[aria-current=true],[aria-pressed=true]{outline:3px solid Highlight;outline-offset:-3px}}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+ <div class="barra">
+  <button class="camera" id="bcamera" title="Escolher ou testar a câmera"><i class="ic" aria-hidden="true">&#xE960;</i><span id="nome">Abrindo…</span><i class="ic" aria-hidden="true">&#xE70D;</i></button>
+  <button class="ic liga" id="bajuda" aria-pressed="false" aria-label="Atalhos do teclado" title="Atalhos do teclado">&#xE765;</button>
+  <button class="ic liga" id="bedita" aria-pressed="false" aria-label="Mudar nomes e emojis" title="Mudar nomes e emojis">&#xE70F;</button>
+  <button class="ic liga" id="bfixa" aria-pressed="false" aria-label="Manter por cima das outras janelas" title="Manter por cima das outras janelas">&#xE718;</button>
+ </div>
+ <div class="aviso" id="aviso" role="alert" hidden><i class="ic" id="avisoicone" aria-hidden="true"></i><span id="avisotexto"></span><button class="b" id="avisobotao">Câmeras</button></div>
+ <div class="visor" id="visor"><output id="msg" aria-live="polite"></output><button class="b" id="desfaz" hidden>Desfazer</button></div>
+ <div class="corpo">
+  <div class="teclas" id="teclas"></div>
+  <div class="dir" id="dir">
+   <div class="controles">
+    <div class="mira">
+     <div class="mesa" id="mesa" data-tem="mover"><button class="ic c" data-s="Cima" aria-label="Mover para cima">&#xE70E;</button><button class="ic b2" data-s="Baixo" aria-label="Mover para baixo">&#xE70D;</button><button class="ic e" data-s="Esquerda" aria-label="Mover para a esquerda">&#xE76B;</button><button class="ic d" data-s="Direita" aria-label="Mover para a direita">&#xE76C;</button><div class="bola" id="bola" data-tem="mover" data-dica="Arraste para mover a câmera"></div></div>
+     <div class="ajustes">
+      <span class="rotulo" data-tem="velocidade">Velocidade</span>
+      <div class="seg" id="vel"><button class="liga" data-v="0">Devagar</button><button class="liga" data-v="1">Normal</button><button class="liga" data-v="2">Rápido</button></div>
+      <label class="zoom" data-tem="barraZoom" data-dica="Ou gire a roda do mouse sobre o painel"><span>Zoom</span><output id="vezes"></output><input type="range" id="zoom" min="0" max="1000" value="0"></label>
+     </div>
+    </div>
+    <div class="quatro">
+     <div class="par" data-tem="brilho"><span>Brilho</span><button class="b ic" data-p="brilho" data-n="-1" aria-label="Menos brilho" data-dica="Menos brilho">&#xEC8A;</button><button class="b ic" data-p="brilho" data-n="1" aria-label="Mais brilho" data-dica="Mais brilho">&#xE706;</button></div>
+     <div class="par" data-tem="foco"><span>Foco</span><button class="b" data-p="focoPasso" data-n="-1">Perto</button><button class="b" data-p="focoPasso" data-n="1">Longe</button></div>
+     <button class="b liga" id="fcontraluz" data-a="contraluz" data-dica="Clareia quem está contra a luz">Contraluz</button>
+     <button class="b" id="fimagem" data-a="imagem" data-dica="Troca as cores: padrão, viva ou suave">Imagem</button>
+    </div>
+    <div class="tres">
+     <button class="b liga" id="fmenu" data-a="menu">Menu</button>
+     <button class="b" id="frecalibrar" data-a="recalibrar">Recalibrar</button>
+     <button class="b liga" id="fdormir" data-a="dormir">Dormir</button>
+    </div>
+   </div>
+
+   <div class="folha" id="editor" hidden>
+    <h2 id="etitulo"></h2>
+    <input class="escreve" style="flex:none" id="enome" maxlength="14" autocomplete="off" spellcheck="false" placeholder="Nome da cena" aria-label="Nome da cena">
+    <div class="emojis" id="eemo"></div>
+    <div class="pe"><button class="b" id="eapaga">Liberar tecla</button><button class="b forte" data-a="editar">Pronto</button></div>
+   </div>
+
+   <div class="folha" id="fcamera" hidden>
+    <header><h2>Câmera</h2><button class="ic liga" data-lado="x" data-tem="mover" aria-pressed="false" aria-label="Trocar esquerda e direita" data-dica="Trocar esquerda e direita">&#xE8AB;</button><button class="ic liga" data-lado="y" data-tem="mover" aria-pressed="false" aria-label="Trocar cima e baixo" data-dica="Trocar cima e baixo">&#xE8CB;</button><button class="b" data-folha="testar">Testar…</button><button class="ic" data-fecha aria-label="Fechar">&#xE711;</button></header>
+    <div class="lista" id="lista"></div>
+    <div class="visca"><label for="ip"><strong>VISCA pela rede</strong>, com o IP da câmera</label>
+     <div class="linha"><input class="escreve" id="ip" placeholder="192.168.1.100" autocomplete="off" spellcheck="false"><input class="escreve" id="porta" placeholder="Porta: auto" title="Vazia, o programa descobre a porta" aria-label="Porta" inputmode="numeric" maxlength="5" autocomplete="off"><button class="b" id="bip">Conectar</button></div></div>
+   </div>
+
+   <div class="folha" id="ftestar" hidden>
+    <header><h2>Testar a câmera</h2><button class="ic" data-fecha aria-label="Fechar">&#xE711;</button></header>
+    <p>A câmera vai girar, dar zoom, trocar o foco e mudar o brilho sozinha por cerca de um minuto. No fim, volta para onde estava.</p>
+    <p>Faça fora do culto. Vale repetir com o OBS aberto, que é como vocês usam.</p>
+    <div class="pe"><button class="b" data-fecha>Cancelar</button><button class="b forte" id="btesta">Começar o teste</button></div>
+   </div>
+
+   <div class="folha" id="fteste" hidden>
+    <h2 id="ttitulo"></h2>
+    <div class="trilho" id="ttrilho"><i></i></div><p id="tetapa"></p>
+    <div id="trel" class="relato" tabindex="0"></div>
+    <div class="pe"><button class="b" id="tpara">Parar o teste</button><button class="b" id="tcopia">Copiar</button><button class="b forte" id="tfecha">Fechar</button></div>
+   </div>
+
+   <div class="folha" id="fajuda" hidden>
+    <header><h2>Atalhos do teclado</h2><button class="ic" data-fecha aria-label="Fechar">&#xE711;</button></header>
+    <dl class="atalhos">
+     <dt>0 a 9</dt><dd>Toque para ir à cena. Segure 1 segundo para gravar a posição.</dd>
+     <dt>Setas</dt><dd>Movem a câmera enquanto você segura.</dd>
+     <dt>Shift</dt><dd>Junto com as setas, move bem devagar.</dd>
+     <dt>Roda</dt><dd>Zoom, com o mouse sobre o painel.</dd>
+     <dt>Num</dt><dd>Luz acesa, o teclado é da câmera. Apagada, é dos outros programas.</dd>
+    </dl>
+   </div>
+  </div>
+ </div>
+</div>
+<script>
+{
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const ponte=window.chrome&&chrome.webview;
+const manda=(A,resto)=>{const m={A,...resto};if(ponte)ponte.postMessage(m);else(window.enviados=window.enviados||[]).push(m)};
+const texto=(el,t)=>{if(el.textContent!==t)el.textContent=t},atr=(el,n,v)=>{v=String(v);if(el.getAttribute(n)!==v)el.setAttribute(n,v)};
+let E=null,folha=null,querFocar=false,medida=null;
+window.vestir=(claro,escuro)=>{const e=document.documentElement.style;e.setProperty('--destaque-claro',claro);e.setProperty('--destaque-escuro',escuro)};
+
+/* ---------- desenho das teclas: legenda, rótulo, ícone (faz uma vez) ou traço (fica ligado) ---------- */
+const FUNCOES={NumLock:['Num','Câmera'],Dividir:['/','Seguir','','seguir'],Vezes:['*','Foco auto','','focoAuto'],Menos:['−','Afastar','\uE71F','zoom'],Mais:['+','Aproximar','\uE8A3','zoom'],Enter:['Enter','Centro','\uE80F','centro'],Virgula:[',','Voltar','\uE7A7','voltar']};
+$('#teclas').innerHTML=['NumLock','Dividir','Vezes','Menos','N7','N8','N9','Mais','N4','N5','N6','N1','N2','N3','Enter','N0','Virgula'].map(k=>{const f=FUNCOES[k];
+ return `<button class="k${['NumLock','Dividir','Vezes'].includes(k)?' liga':''}" data-k="${k}"><kbd>${f?f[0]:k[1]}</kbd><b${f?' class="ic" aria-hidden="true"':''}>${f&&f[2]||''}</b><span>${f?f[1]:''}</span><i></i></button>`}).join('');
+const T=k=>$(`.k[data-k="${k}"]`);
+const EMOJIS=['🎙️','📖','🙏','🎼','🎹','🥁','🎸','🎺','🙌','👫','⛪','🍞','🍷','💧','🕊️','🔥','👶','👪','💍','🎄','⭐','❤️','✝️','🖥️'];
+$('#eemo').innerHTML=EMOJIS.map(e=>`<button data-e="${e}" aria-label="Emoji ${e}">${e}</button>`).join('');
+
+/* ---------- só fica clicável o que a câmera faz por esta conexão ---------- */
+const PEDE={'#mesa button':'mover','#zoom':'barraZoom','#vel button':'velocidade','[data-p=brilho]':'brilho','[data-p=focoPasso]':'foco'};
+for(const s in PEDE)$$(s).forEach(b=>b.dataset.tem=PEDE[s]);
+$$('.k').forEach(b=>{const f=FUNCOES[b.dataset.k],x=f?f[3]:'presets';if(x)b.dataset.tem=x});
+$$('.controles [data-a]').forEach(b=>b.dataset.tem=b.dataset.a);
+const NUNCA_NO_USB=['seguir','menu','dormir','recalibrar']; // sem câmera, o cadeado já mostra o que não existe no padrão UVC
+let tem=()=>true;
+const trava=e=>{const c=e.Camera,usb=!/^(rede|serial):/.test(e.Escolhida||'');
+ tem=x=>x==='velocidade'?tem('mover')||tem('zoom'):c.Conectada?(c.Tem||[]).includes(x):!usb||!NUNCA_NO_USB.includes(x);
+ $$('[data-tem]').forEach(b=>{const x=b.dataset.tem,edita=e.Editando&&x==='presets',sem=!tem(x)&&!edita;
+  b.classList.toggle('sem',sem);if('disabled' in b)b.disabled=sem||!c.Conectada&&!edita;
+  if(b.dataset.dica)b.title=sem?'':b.dataset.dica})};
+
+/* ---------- estado que vem do programa ---------- */
+const fala=t=>{const m=$('#msg');if(m.textContent===t)return;m.className='';m.textContent=t;if(m.scrollHeight>30)m.className='longa'};
+const relata=t=>{const el=$('#trel');if(el.dataset.t===t)return;el.dataset.t=t;
+ el.replaceChildren(...t.split('\n').map(l=>{const m=/^(✅|⚠️|❌)\s*(.*)$/u.exec(l),d=document.createElement('div');if(!m){d.textContent=l||'\u00a0';d.style.paddingLeft=0;return d}
+  const i=document.createElement('i');i.className='ic';[d.className,i.textContent]={'✅':['bom','\uE73E'],'⚠️':['talvez','\uE7BA'],'❌':['ruim','\uE711']}[m[1]];d.append(i,m[2]);return d}))};
+const pinta=e=>{
+ E=e;const c=e.Camera,procurando=/^(Procurando|Reconectando)/.test(c.Problema||''),app=$('#app');
+ app.classList.toggle('solto',!e.Modo);app.classList.toggle('edita',e.Editando);app.classList.toggle('fora',!c.Conectada);
+ texto($('#nome'),c.Conectada?c.Nome:procurando?'Procurando a câmera…':'Sem câmera');
+ $('#desfaz').hidden=!e.Desfazer;
+ const av=e.Aviso||(!c.Conectada&&!procurando?c.Problema:'')||'';
+ texto($('#avisotexto'),av);$('#avisobotao').hidden=!!e.Aviso;$('#aviso').hidden=!av;$('#aviso').classList.toggle('leve',!!e.Aviso);texto($('#avisoicone'),e.Aviso?'\uE7BA':'\uE783');
+ $('#visor').hidden=!!av&&av===e.Mensagem;fala(e.Mensagem||'');
+ atr($('#bedita'),'aria-pressed',e.Editando);atr($('#bfixa'),'aria-pressed',e.Fixa);atr($('#bajuda'),'aria-pressed',folha==='ajuda');
+
+ const ap=e.Apertadas||[],liga={NumLock:e.Modo,Dividir:!!c.Seguindo,Vezes:c.FocoAuto===true};
+ for(const k in FUNCOES){const b=T(k);b.classList.toggle('afunda',ap.includes(k));if(k in liga)atr(b,'aria-pressed',liga[k])}
+ texto(T('NumLock').children[2],e.Modo?'Câmera':'Solto');texto(T('Vezes').children[2],c.FocoAuto===false?'Foco fixo':'Foco auto');texto(T('Dividir').children[2],c.Seguindo?'Seguindo':'Seguir');
+ e.Teclas.forEach((t,n)=>{const b=T('N'+n);
+  b.className='k p '+t.Estado+(e.Segurando===n?' segura':'')+(ap.includes('N'+n)?' afunda':'');
+  texto(b.children[1],t.Emoji||'');texto(b.children[2],t.Nome||'Livre');
+  atr(b,'aria-current',t.Atual);atr(b,'aria-selected',e.Selecionada===n);
+  b.dataset.dica=t.Estado==='pronta'?'Toque para ir. Segure 1 segundo para gravar de novo.':'Mire a câmera e segure 1 segundo para gravar.'});
+
+ trava(e);
+ $$('#mesa button').forEach(b=>b.classList.toggle('afunda',ap.includes(b.dataset.s)));
+ if(!joy){const x=ap.includes('Direita')-ap.includes('Esquerda'),y=ap.includes('Baixo')-ap.includes('Cima');bola.style.transform=x||y?`translate(${x*14}px,${y*14}px)`:''}
+ $$('#vel button').forEach(b=>atr(b,'aria-pressed',+b.dataset.v===e.Velocidade));
+ $$('[data-lado]').forEach(b=>atr(b,'aria-pressed',(e.Trocados||'').includes(b.dataset.lado)));
+ if(Date.now()-mexiNoZoom>1500)poeZoom((c.Zoom||0)*1000);
+ texto($('#vezes'),c.Vezes?c.Vezes.toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1})+'×':c.Conectada&&tem('barraZoom')?Math.round((c.Zoom||0)*100)+'%':'');
+ for(const [x,on] of [['contraluz',c.Contraluz],['menu',c.MenuAberto],['dormir',c.Dormindo]])atr($('#f'+x),'aria-pressed',!!on);
+ texto($('#fimagem'),c.Conectada&&tem('imagem')?'Imagem '+({viva:'viva',suave:'suave'}[c.Imagem]||'padrão'):'Imagem');
+ if(av!==medida){medida=av;ajusta()}
+
+ /* páginas no lugar dos controles */
+ const teste=e.Teste,qual=teste?'teste':e.Editando?'editor':folha;
+ for(const [id,x] of [['editor','editor'],['fcamera','camera'],['ftestar','testar'],['fteste','teste'],['fajuda','ajuda']])$('#'+id).hidden=qual!==x;
+ $('#dir').classList.toggle('coberta',!!qual);
+ if(teste){const r=teste.Rodando;texto($('#ttitulo'),r?'Testando a câmera…':'Resultado do teste');$('#ttrilho').hidden=$('#tetapa').hidden=$('#tpara').hidden=!r;$('#trel').hidden=$('#tcopia').hidden=$('#tfecha').hidden=r;
+  $('#ttrilho i').style.width=Math.round((teste.Progresso||0)*100)+'%';texto($('#tetapa'),teste.Etapa||'');relata(teste.Relatorio||'')}
+ if(e.Editando){const s=e.Selecionada,t=s===null?null:e.Teclas[s],nome=$('#enome');
+  texto($('#etitulo'),t?`Tecla ${s}`:'Escolha uma cena no teclado');
+  nome.disabled=!t;if(document.activeElement!==nome||nome.dataset.n!==String(s))nome.value=t&&t.Nome||'';nome.dataset.n=s;
+  $$('#eemo button').forEach(b=>{b.disabled=!t;atr(b,'aria-pressed',!!t&&t.Emoji===b.dataset.e)});
+  $('#eapaga').disabled=!t||t.Estado==='livre';
+  if(t&&querFocar){querFocar=false;nome.focus();nome.select()}}
+ if(qual==='camera'){const l=[{Id:'auto',Nome:'Achar sozinho no USB'},...(e.Cameras||[])],chave=JSON.stringify([l,e.Escolhida]),onde=$('#lista');
+  if(onde.dataset.c!==chave){onde.dataset.c=chave;onde.replaceChildren(...l.map(x=>{const b=document.createElement('button'),f=document.createElement('i');f.className='ic';f.textContent=x.Id==='auto'?'\uE71E':x.Id==='simulada'?'\uE7FC':x.Id.startsWith('serial')?'\uECF0':x.Id.startsWith('rede')?'\uE968':'\uE960';b.append(f,x.Nome);b.setAttribute('aria-pressed',x.Id===e.Escolhida);b.onclick=()=>{manda('camera',{V:x.Id});abre(null)};return b}))}
+  const rede=l.find(x=>x.Id.startsWith('rede:'));if(rede&&!$('#ip').value&&!document.activeElement.closest('.visca'))[,$('#ip').value,$('#porta').value='']=rede.Id.split(':')}
+};
+const abre=x=>{folha=folha===x?null:x;if(folha==='camera')manda('cameras');if(E&&E.Editando&&folha)manda('editar');if(E)pinta(E)};
+
+/* ---------- segurar botões: a tela avisa o tempo todo que ainda está viva ---------- */
+const presas=new Set();let joy=null,mexiNoZoom=0;const bola=$('#bola');
+setInterval(()=>{if(joy)manda('joystick',{X:joy.x,Y:joy.y});else if(presas.size)manda('vivo')},60);
+const segura=(el,K)=>{
+ const solta=()=>{if(presas.delete(K))manda('tecla',{K,D:false})};
+ el.addEventListener('pointerdown',e=>{if(e.button)return;el.setPointerCapture(e.pointerId);presas.add(K);if(E&&E.Editando&&/^N\d$/.test(K))querFocar=true;manda('tecla',{K,D:true})});
+ el.addEventListener('pointerup',solta);
+ el.addEventListener('pointercancel',()=>{if(presas.delete(K))manda('soltar')});
+ el.addEventListener('lostpointercapture',solta);
+ el.addEventListener('click',e=>{if(e.detail)return;manda('tecla',{K,D:true});setTimeout(()=>manda('tecla',{K,D:false}),120)});
+};
+$$('.k').forEach(b=>{if(b.dataset.k==='NumLock')b.addEventListener('click',()=>manda('modo'));else segura(b,b.dataset.k)});
+$$('#mesa button').forEach(b=>segura(b,b.dataset.s));
+bola.addEventListener('pointerdown',e=>{if(e.button||!E||!E.Camera.Conectada||!tem('mover'))return;bola.setPointerCapture(e.pointerId);joy={x0:e.clientX,y0:e.clientY,x:0,y:0}});
+bola.addEventListener('pointermove',e=>{if(!joy)return;const r=$('#mesa').getBoundingClientRect().width*.31;let x=(e.clientX-joy.x0)/r,y=(e.clientY-joy.y0)/r,m=Math.hypot(x,y);if(m>1){x/=m;y/=m;m=1}
+ bola.style.transform=`translate(${x*39}px,${y*39}px)`;const s=m<.1?0:Math.sqrt(m);joy.x=+(x*s).toFixed(3);joy.y=-(y*s).toFixed(3)});
+const largaBola=()=>{if(!joy)return;joy=null;bola.style.transform='';manda('joystick',{X:0,Y:0})};
+for(const x of['pointerup','pointercancel','lostpointercapture'])bola.addEventListener(x,largaBola);
+addEventListener('blur',()=>{if(presas.size||joy){presas.clear();joy=null;bola.style.transform='';manda('soltar')}});
+
+/* clicar não rouba o foco do teclado, e clicar fora do nome termina a escrita */
+addEventListener('mousedown',e=>{if(!e.target.closest('input,.relato'))e.preventDefault()});
+addEventListener('pointerdown',e=>{const a=document.activeElement;if(a&&a!==document.body&&!a.contains(e.target))a.blur()},true);
+addEventListener('contextmenu',e=>e.preventDefault());
+
+let resto=0;
+addEventListener('wheel',e=>{const r=e.target.closest('.relato,.lista');if(r&&r.scrollHeight>r.clientHeight+1)return;e.preventDefault();
+ const w=e.wheelDeltaY||0;let n;if(w&&w%120===0){n=w/120;resto=0}else{resto-=e.deltaY/100;n=Math.trunc(resto);resto-=n}
+ if(n)manda('scroll',{N:n})},{passive:false});
+const poeZoom=v=>{const z=$('#zoom');z.value=Math.round(v);z.style.setProperty('--v',z.value/10+'%')};
+$('#zoom').addEventListener('input',e=>{mexiNoZoom=Date.now();poeZoom(e.target.value);manda('zoomPara',{X:e.target.value/1000})});
+
+$$('[data-a]').forEach(b=>b.addEventListener('click',()=>manda(b.dataset.a)));
+$$('[data-p]').forEach(b=>b.addEventListener('click',()=>manda(b.dataset.p,{N:+b.dataset.n})));
+$$('#vel button').forEach(b=>b.addEventListener('click',()=>manda('velocidade',{N:+b.dataset.v})));
+$$('[data-lado]').forEach(b=>b.addEventListener('click',()=>manda('trocar',{V:b.dataset.lado})));
+$$('[data-folha]').forEach(b=>b.addEventListener('click',()=>abre(b.dataset.folha)));
+$$('[data-fecha]').forEach(b=>b.addEventListener('click',()=>abre(null)));
+$('#bcamera').onclick=$('#avisobotao').onclick=()=>abre('camera');
+$('#bajuda').onclick=()=>abre('ajuda');
+$('#bedita').onclick=()=>{folha=null;manda('editar')};
+$('#bfixa').onclick=()=>manda('fixar');
+$('#desfaz').onclick=()=>manda('desfazer');
+$('#eapaga').onclick=()=>manda('apagar');
+$$('#eemo button').forEach(b=>b.onclick=()=>manda('emoji',{V:b.dataset.e}));
+$('#enome').oninput=e=>manda('nome',{V:e.target.value});
+const conecta=()=>{const ip=$('#ip').value.trim(),porta=$('#porta').value.trim();if(!ip)return;manda('camera',{V:'rede:'+ip+(porta&&!ip.includes(':')?':'+porta:'')});abre(null)};
+$('#bip').onclick=conecta;
+for(const [id,pronto] of [['#enome',()=>$('#enome').blur()],['#ip',conecta],['#porta',conecta]]){const el=$(id);
+ el.addEventListener('focus',()=>manda('digitando',{D:true}));el.addEventListener('blur',()=>manda('digitando',{D:false}));
+ el.addEventListener('keydown',e=>{if(e.key==='Enter')pronto()})}
+$('#btesta').onclick=()=>{folha=null;manda('testar')};
+$('#tpara').onclick=()=>manda('pararTeste');$('#tfecha').onclick=()=>manda('fecharTeste');
+$('#tcopia').onclick=e=>{manda('copiar',{V:E.Teste.Relatorio});const b=e.currentTarget;b.textContent='Copiado';setTimeout(()=>b.textContent='Copiar',2000)};
+addEventListener('keydown',e=>{if(e.key==='Escape'){if(document.activeElement)document.activeElement.blur();if(folha)abre(null)}});
+
+/* ---------- cabe sempre na janela, sem rolagem: as teclas esticam e só encolhe quando falta espaço ---------- */
+const ajusta=()=>{const app=$('#app'),W=innerWidth,H=innerHeight;let melhor=null;app.style.zoom=1;app.style.height='auto';
+ for(const [duas,larg] of [[false,376],[true,720]]){app.classList.toggle('duas',duas);app.style.width=larg+'px';
+  const z=Math.min(1,W/larg,H/app.offsetHeight);if(!melhor||z>melhor.z+.001||(z>melhor.z-.001&&W>H))melhor={duas,z}}
+ app.classList.toggle('duas',melhor.duas);app.style.zoom=melhor.z;app.style.width=W/melhor.z+'px';app.style.height=H/melhor.z+'px'};
+addEventListener('resize',ajusta);ajusta();
+
+window.recebe=pinta;
+if(ponte){ponte.addEventListener('message',e=>pinta(e.data));manda('pronta')}
+}
+</script>
+</body>
+</html>

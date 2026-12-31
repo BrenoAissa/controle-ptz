@@ -1,0 +1,652 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using ControlePTZ.Motor;
+
+namespace ControlePTZ.Nucleo
+{
+    /// <summary>
+    /// As regras do painel: o que cada tecla faz, os presets e o que aparece na tela.
+    /// Não conhece janela, teclado nem câmera; por isso dá para testar o aplicativo inteiro sem eles.
+    /// </summary>
+    public sealed class Central
+    {
+        private const int TempoDeGravar = 1000;
+        private const int Renovar = 100;
+        private const int TelaCalada = 500;
+        private const int EsperaDaDigitacao = 2000;
+        private const string DaRede = "rede:", Procurando = "Procurando a câmera…", Reconectando = "Reconectando a câmera…";
+
+        /// <summary>Devagar, normal e rápido.</summary>
+        private static readonly double[] Giro = { 0.08, 0.35, 1 }, ZoomPorTecla = { 0.2, 0.5, 1 };
+        private static readonly string[] Imagens = { "padrao", "viva", "suave" };
+
+        private static readonly Dictionary<string, string> NomeDaImagem = new Dictionary<string, string>
+        {
+            ["padrao"] = "padrão", ["viva"] = "viva", ["suave"] = "suave"
+        };
+
+        private readonly Action<Pedido> _motor;
+        private readonly Armazem _armazem;
+        private readonly Func<long> _relogio;
+
+        private Presets _presets;
+        private Config _config;
+        private long? _gravarPresetsEm, _gravarConfigEm;
+
+        private readonly HashSet<Tecla> _fisicas = new HashSet<Tecla>(), _daTela = new HashSet<Tecla>();
+        private double _joyX, _joyY;
+        private long _telaEm, _renovadoEm;
+        private bool _movendo;
+
+        private int? _segurando;
+        private bool _gravou;
+        private long _seguradoDesde;
+
+        private EstadoCamera _camera = new EstadoCamera();
+        private CameraDisponivel[] _cameras;
+        private TestePainel _teste;
+        private bool _modo = true, _editando;
+        private int? _selecionada, _atual;
+        private string _mensagem = Procurando, _aviso;
+        private Action _desfazer;
+
+        public Central(Action<Pedido> motor, Armazem armazem, Func<long> relogio)
+        {
+            _motor = motor;
+            _armazem = armazem;
+            _relogio = relogio;
+        }
+
+        public void Comecar()
+        {
+            _config = _armazem.Ler<Config>("config") ?? new Config();
+            _presets = _armazem.Ler<Presets>("presets") ?? Sugeridos();
+            if (_armazem.Aviso != null) Falar("" + _armazem.Aviso);
+            AbrirCamera();
+        }
+
+        private void AbrirCamera(bool ficouAndando = false) =>
+            _motor(new Pedido { Tipo = "abrir", Id = _config.Camera, Nome = _config.UltimaChave, Liga = ficouAndando });
+
+        public void Encerrar()
+        {
+            SoltarTudo();
+            GravarPendentes(long.MaxValue);
+        }
+
+        // ---------- entradas ----------
+
+        public void Tecla(Tecla tecla, bool desceu) => Apertar(_fisicas, tecla, desceu);
+
+        public void DefinirModo(bool camera)
+        {
+            if (_modo == camera) return;
+            _modo = camera;
+            SoltarTudo();
+            Falar(camera ? "Teclado na câmera" : "Teclado solto: as teclas vão para os outros programas");
+        }
+
+        /// <summary>Problema que fica na tela até alguém resolver. Nulo quando passou.</summary>
+        public void DefinirAviso(string texto) => _aviso = texto;
+
+        /// <summary>Esquece tudo o que está apertado, sem tratar como toque: tela bloqueada, troca de modo, janela fechando.</summary>
+        public void SoltarTudo()
+        {
+            _fisicas.Clear();
+            _daTela.Clear();
+            _joyX = _joyY = 0;
+            _segurando = null;
+            Mexer(_relogio());
+        }
+
+        public void Tick()
+        {
+            long agora = _relogio();
+            if (agora - _telaEm > TelaCalada && (_daTela.Count > 0 || _joyX != 0 || _joyY != 0))
+            {
+                _daTela.Clear();
+                _joyX = _joyY = 0;
+                if (_segurando != null && !_fisicas.Contains(TeclaDe(_segurando.Value))) _segurando = null;
+            }
+            if (_segurando != null && !_gravou && agora - _seguradoDesde >= TempoDeGravar)
+            {
+                _gravou = true;
+                PedirGravacao(_segurando.Value);
+            }
+            Mexer(agora);
+            GravarPendentes(agora);
+        }
+
+        public void Acao(AcaoPainel a)
+        {
+            _telaEm = _relogio();
+            switch (a.A)
+            {
+                case "vivo": break;
+                case "soltar": SoltarTudo(); break;
+                case "tecla":
+                    if (Enum.TryParse(a.K, out Tecla tecla)) Apertar(_daTela, tecla, a.D);
+                    break;
+                case "joystick":
+                    if (Travada("mover")) break;
+                    if (a.X != 0 || a.Y != 0) ComecarManual(_joyX == 0 && _joyY == 0);
+                    _joyX = a.X;
+                    _joyY = a.Y;
+                    Mexer(_telaEm);
+                    break;
+                case "scroll": Zoom(new Pedido { Tipo = "zoom", N = a.N }); break;
+                case "zoomPara": Zoom(new Pedido { Tipo = "zoomPara", X = a.X }); break;
+                case "velocidade":
+                    _config.Velocidade = Math.Max(0, Math.Min(2, a.N));
+                    LembrarConfig();
+                    break;
+                case "brilho": if (!Travada("brilho")) Pedir("ajustar", "Brilho", a.N); break;
+                case "contraluz": if (!Travada("contraluz")) Pedir("contraluz", null, 0, !_camera.Contraluz); break;
+                case "imagem": TrocarImagem(); break;
+                case "foco": TrocarFoco(); break;
+                case "focoPasso": Focar(a.N); break;
+                case "seguir": case "menu": case "dormir": case "recalibrar": TrocarFuncao(a.A); break;
+                case "editar": Editar(!_editando); break;
+                case "nome": Mudar(c => c.Nome = (a.V ?? "").Trim()); break;
+                case "emoji": Mudar(c => c.Emoji = a.V); break;
+                case "apagar": Apagar(); break;
+                case "desfazer":
+                    Action desfazer = _desfazer;
+                    desfazer?.Invoke();
+                    break;
+                case "fixar":
+                    _config.Fixa = !_config.Fixa;
+                    LembrarConfig();
+                    Falar(_config.Fixa ? "Janela sempre por cima" : "Janela solta");
+                    break;
+                case "cameras": _motor(new Pedido { Tipo = "listar" }); break;
+                case "camera": EscolherCamera(a.V); break;
+                case "trocar": if (!Travada("mover")) Trocar(a.V); break;
+                case "testar": Testar(); break;
+                case "pararTeste": _motor(new Pedido { Tipo = "parar" }); break;
+                case "fecharTeste": _teste = null; break;
+                default: throw new ArgumentException("A tela pediu algo que não existe: " + a.A);
+            }
+        }
+
+        public void Receber(Evento e)
+        {
+            switch (e.Tipo)
+            {
+                case "estado": MudouACamera(e.Estado); break;
+                case "aviso": Falar(e.Texto); break;
+                case "cameras": _cameras = e.Cameras; break;
+                case "leitura": Gravar(int.Parse(e.Id.Substring("gravar ".Length)), e.Posicao); break;
+                case "chegou": Chegou(e.Id, e.Certo); break;
+                case "ajustado": Ajustado(e); break;
+                case "teste": MudouOTeste(e); break;
+                case "reinicio":
+                    MudouACamera(new EstadoCamera { Problema = Reconectando });
+                    AbrirCamera(true);
+                    break;
+            }
+        }
+
+        // ---------- teclas ----------
+
+        private static Tecla TeclaDe(int numero) => Nucleo.Tecla.N0 + numero;
+        private static bool EhMovimento(Tecla t) => t == Nucleo.Tecla.Cima || t == Nucleo.Tecla.Baixo || t == Nucleo.Tecla.Esquerda
+            || t == Nucleo.Tecla.Direita || t == Nucleo.Tecla.Mais || t == Nucleo.Tecla.Menos;
+
+        private void Apertar(HashSet<Tecla> onde, Tecla tecla, bool desceu)
+        {
+            bool primeira = desceu && !_fisicas.Any(EhMovimento) && !_daTela.Any(EhMovimento);
+            if (desceu ? !onde.Add(tecla) : !onde.Remove(tecla)) return;
+            if (tecla >= Nucleo.Tecla.N0 && tecla <= Nucleo.Tecla.N9)
+            {
+                if (desceu) BaixarNumero(tecla - Nucleo.Tecla.N0);
+                else SoltarNumero(tecla - Nucleo.Tecla.N0);
+                return;
+            }
+            if (EhMovimento(tecla) || tecla == Nucleo.Tecla.Shift)
+            {
+                if (desceu && tecla != Nucleo.Tecla.Shift && !Travada(tecla == Nucleo.Tecla.Mais || tecla == Nucleo.Tecla.Menos ? "zoom" : "mover")) ComecarManual(primeira);
+                _renovadoEm = 0;
+                Mexer(_relogio());
+                return;
+            }
+            if (!desceu) return;
+            switch (tecla)
+            {
+                case Nucleo.Tecla.Dividir: TrocarFuncao("seguir"); break;
+                case Nucleo.Tecla.Vezes: TrocarFoco(); break;
+                case Nucleo.Tecla.Enter: if (!Travada("centro")) Partir("centro", null, "Indo para o centro…"); break;
+                case Nucleo.Tecla.Virgula: if (!Travada("voltar")) Partir("voltar", null, "Voltando…"); break;
+            }
+        }
+
+        private void BaixarNumero(int n)
+        {
+            if (_editando) { Selecionar(n); return; }
+            if (_segurando != null || Travada("presets")) return;
+            _segurando = n;
+            _gravou = false;
+            _seguradoDesde = _relogio();
+        }
+
+        private void SoltarNumero(int n)
+        {
+            if (_segurando != n) return;
+            _segurando = null;
+            if (!_gravou) Ir(n);
+        }
+
+        // ---------- movimento ----------
+
+        private bool Apertada(Tecla t) => _fisicas.Contains(t) || _daTela.Contains(t);
+        private int VelocidadeAgora => Apertada(Nucleo.Tecla.Shift) ? 0 : _config.Velocidade;
+
+        private void ComecarManual(bool primeira)
+        {
+            if (!primeira) return;
+            _atual = null;
+            Falar("Movendo na mão");
+        }
+
+        /// <summary>Enquanto algo estiver apertado, repete o pedido: se o painel se calar, o motor para a câmera.</summary>
+        private void Mexer(long agora)
+        {
+            double giro = Giro[VelocidadeAgora];
+            double x = Sentido(Nucleo.Tecla.Direita, Nucleo.Tecla.Esquerda), y = Sentido(Nucleo.Tecla.Cima, Nucleo.Tecla.Baixo);
+            double z = Sentido(Nucleo.Tecla.Mais, Nucleo.Tecla.Menos) * ZoomPorTecla[VelocidadeAgora];
+            x = Math.Max(-1, Math.Min(1, x + _joyX)) * giro;
+            y = Math.Max(-1, Math.Min(1, y + _joyY)) * giro;
+            if (!_camera.MenuAberto) // no menu escrito na imagem, a seta já aponta para o lado certo
+            {
+                if (Trocados.Contains("x")) x = -x;
+                if (Trocados.Contains("y")) y = -y;
+            }
+            if (Travada("mover")) x = y = 0;
+            if (Travada("zoom")) z = 0;
+            if (x == 0 && y == 0 && z == 0)
+            {
+                if (_movendo) _motor(new Pedido { Tipo = "parar" });
+                _movendo = false;
+                return;
+            }
+            if (_movendo && agora - _renovadoEm < Renovar) return;
+            _movendo = true;
+            _renovadoEm = agora;
+            _motor(new Pedido { Tipo = "mover", X = x, Y = y, Z = z });
+        }
+
+        private int Sentido(Tecla mais, Tecla menos) => (Apertada(mais) ? 1 : 0) - (Apertada(menos) ? 1 : 0);
+
+        private void Zoom(Pedido pedido)
+        {
+            if (Travada("zoom")) return;
+            if (_atual != null) Falar("Zoom na mão");
+            _atual = null;
+            _motor(pedido);
+        }
+
+        /// <summary>Quem parte para um lugar larga as setas: um dedo esquecido não pode cancelar o preset.</summary>
+        private void Partir(string tipo, Pedido pedido, string fala)
+        {
+            _fisicas.RemoveWhere(EhMovimento);
+            _daTela.RemoveWhere(EhMovimento);
+            _joyX = _joyY = 0;
+            _movendo = false;
+            _atual = null;
+            Falar(fala);
+            _motor(pedido ?? new Pedido { Tipo = tipo });
+        }
+
+        private void Chegou(string id, bool certo)
+        {
+            if (id == "centro") Falar("No centro");
+            else if (id == "voltar") Falar("Na posição anterior");
+            else if (int.TryParse(id, out int n))
+            {
+                _atual = n;
+                Falar($"Em {Rotulo(n)}{(certo ? "" : " (a câmera não confirmou)")}");
+            }
+        }
+
+        // ---------- presets ----------
+
+        private bool NaMemoria => Tem("memoria");
+        private bool Tem(string capacidade) => _camera.Tem.Contains(capacidade);
+
+        /// <summary>A câmera não faz isto por esta conexão. A tela mostra o cadeado e aqui nada acontece: nem pedido, nem frase.</summary>
+        private bool Travada(string capacidade) => _camera.Conectada && !Tem(capacidade);
+
+        private string Chave => _camera.Chave ?? _config.UltimaChave ?? "";
+
+        private Posicao PosicaoDe(int n) =>
+            _presets.Posicoes.TryGetValue(Chave, out Dictionary<string, Posicao> daCamera) && daCamera.TryGetValue(n.ToString(), out Posicao p) ? p : null;
+
+        private bool SemPosicoes => Tem("presets") && !(_presets.Posicoes.TryGetValue(Chave, out Dictionary<string, Posicao> daCamera) && daCamera.Count > 0);
+
+        private Cena CenaDe(int n) => _presets.Cenas.TryGetValue(n.ToString(), out Cena c) ? c : null;
+
+        private string Rotulo(int n)
+        {
+            Cena c = CenaDe(n);
+            return c == null ? "tecla " + n : $"{c.Emoji} {c.Nome}";
+        }
+
+        private void Ir(int n)
+        {
+            if (!_camera.Conectada) { Falar(_camera.Problema ?? "A câmera não está conectada."); return; }
+            if (NaMemoria)
+            {
+                Partir("memoria", new Pedido { Tipo = "memoria", Id = n.ToString(), N = n }, $"Indo para {Rotulo(n)}…");
+                return;
+            }
+            Posicao p = PosicaoDe(n);
+            if (p == null) { Falar(CenaDe(n) == null ? $"O {n} está livre. Mire a câmera e segure o {n} para gravar." : $"{Rotulo(n)} ainda sem posição. Mire a câmera e segure o {n}."); return; }
+            Partir("ir", new Pedido { Tipo = "ir", Id = n.ToString(), Posicao = p }, $"Indo para {Rotulo(n)}…");
+        }
+
+        private void PedirGravacao(int n)
+        {
+            if (!_camera.Conectada) { Falar("Sem câmera conectada não dá para gravar."); return; }
+            string id = "gravar " + n;
+            _motor(NaMemoria ? new Pedido { Tipo = "memoria", Id = id, N = n, Liga = true } : new Pedido { Tipo = "ler", Id = id });
+        }
+
+        private void Gravar(int n, Posicao posicao)
+        {
+            bool naMemoria = posicao == null;
+            if (!naMemoria && posicao.Pan == null && posicao.Tilt == null) { Falar("A câmera não informa a posição agora. Tente de novo."); return; }
+            Cena cenaAntes = CenaDe(n);
+            Posicao antes = PosicaoDe(n);
+            int? atualAntes = _atual;
+            if (cenaAntes == null) _presets.Cenas[n.ToString()] = new Cena { Emoji = "⭐", Nome = "Cena " + n };
+            GuardarPosicao(n, posicao ?? new Posicao()); // na memória da câmera, aqui fica só a lembrança de que foi gravada
+            _atual = n;
+            LembrarPresets(0);
+            Falar($"Gravado no {n}: {Rotulo(n)}", naMemoria ? (Action)null : () =>
+            {
+                if (cenaAntes == null) _presets.Cenas.Remove(n.ToString());
+                GuardarPosicao(n, antes);
+                _atual = atualAntes == n ? null : atualAntes;
+                LembrarPresets(0);
+                Falar("Gravação desfeita");
+            });
+        }
+
+        private void GuardarPosicao(int n, Posicao posicao)
+        {
+            if (!_presets.Posicoes.TryGetValue(Chave, out Dictionary<string, Posicao> daCamera))
+                _presets.Posicoes[Chave] = daCamera = new Dictionary<string, Posicao>();
+            if (posicao == null) daCamera.Remove(n.ToString());
+            else daCamera[n.ToString()] = posicao;
+        }
+
+        private static Presets Sugeridos()
+        {
+            string[] linhas =
+            {
+                "⛪|Geral", "🎙️|Púlpito", "🎼|Louvor", "🙌|Igreja", "🍞|Ceia", "📖|Close", "💧|Batismo", "🥁|Bateria", "🎹|Teclado"
+            };
+            var presets = new Presets();
+            for (int i = 0; i < linhas.Length; i++)
+            {
+                string[] p = linhas[i].Split('|');
+                presets.Cenas[i.ToString()] = new Cena { Emoji = p[0], Nome = p[1] };
+            }
+            return presets;
+        }
+
+        // ---------- edição ----------
+
+        private void Editar(bool abrir)
+        {
+            _editando = abrir;
+            _selecionada = null;
+            if (!abrir) LembrarPresets(0, soSeMudou: true);
+            Falar(abrir ? "Toque na tecla que quer mudar" : "Pronto, nomes guardados");
+        }
+
+        private void Selecionar(int n)
+        {
+            _selecionada = n;
+            Falar($"Mudando a tecla {n}");
+        }
+
+        private void Mudar(Action<Cena> muda)
+        {
+            if (!_editando || _selecionada == null) return;
+            string n = _selecionada.Value.ToString();
+            if (!_presets.Cenas.TryGetValue(n, out Cena cena))
+                _presets.Cenas[n] = cena = new Cena { Emoji = "⭐", Nome = "Cena " + n };
+            muda(cena);
+            LembrarPresets(EsperaDaDigitacao);
+        }
+
+        private void Apagar()
+        {
+            if (!_editando || _selecionada == null) return;
+            int n = _selecionada.Value;
+            Cena cena = CenaDe(n);
+            Posicao posicao = PosicaoDe(n);
+            if (cena == null) return;
+            string rotulo = Rotulo(n);
+            _presets.Cenas.Remove(n.ToString());
+            GuardarPosicao(n, null);
+            if (_atual == n) _atual = null;
+            LembrarPresets(0);
+            Falar($"Tecla {n} liberada. Antes era {rotulo}.", () =>
+            {
+                _presets.Cenas[n.ToString()] = cena;
+                GuardarPosicao(n, posicao);
+                LembrarPresets(0);
+                Falar($"{rotulo} voltou para o {n}");
+            });
+        }
+
+        // ---------- imagem, foco e funções ----------
+
+        private void Pedir(string tipo, string id, int n = 0, bool liga = false) => _motor(new Pedido { Tipo = tipo, Id = id, N = n, Liga = liga });
+
+        private void TrocarFoco()
+        {
+            if (Travada("focoAuto")) return;
+            bool liga = _camera.FocoAuto != true;
+            if (Tem("focoAuto")) Falar(liga ? "Foco automático" : "Foco travado nesta distância");
+            Pedir("foco", null, 0, liga);
+        }
+
+        private void Focar(int sentido)
+        {
+            if (Travada("foco")) return;
+            if (Tem("foco")) Falar(sentido < 0 ? "Foco na mão, mais perto" : "Foco na mão, mais longe");
+            Pedir("focoPasso", null, sentido);
+        }
+
+        private void TrocarImagem()
+        {
+            if (Travada("imagem")) return;
+            string qual = Imagens[(Array.IndexOf(Imagens, _camera.Imagem) + 1) % Imagens.Length];
+            if (Tem("imagem"))
+            {
+                Falar("Imagem " + NomeDaImagem[qual]);
+                _config.Imagem[Chave] = qual;
+                LembrarConfig();
+            }
+            Pedir("imagem", qual);
+        }
+
+        private void TrocarFuncao(string qual)
+        {
+            if (Travada(qual)) return;
+            bool ligado = qual == "seguir" ? _camera.Seguindo : qual == "menu" ? _camera.MenuAberto : qual == "dormir" && _camera.Dormindo;
+            if (Tem(qual))
+            {
+                Falar(qual == "seguir" ? ligado ? "Parou de seguir" : "Seguindo a pessoa"
+                    : qual == "menu" ? ligado ? "Menu fechado" : "Menu na imagem: use as setas, Enter confirma"
+                    : qual == "dormir" ? ligado ? "Câmera acordando…" : "Câmera dormindo"
+                    : "Recalibrando o motor…");
+                if (qual == "seguir") _atual = null;
+            }
+            Pedir("funcao", char.ToUpperInvariant(qual[0]) + qual.Substring(1), 0, !ligado);
+        }
+
+        private void Ajustado(Evento e)
+        {
+            if (e.Id == "Brilho") Falar($"Brilho {(e.N > 0 ? "+" : "")}{e.N}{(e.Certo ? "" : " (limite)")}");
+            if (e.Id == "Contraluz") Falar(int.Parse(e.Texto) > 0 ? "Contraluz ligado" : "Contraluz desligado");
+            if (e.Id != "Brilho" && e.Id != "Contraluz") return;
+            if (!_config.Ajustes.TryGetValue(Chave, out Dictionary<string, int> daCamera)) _config.Ajustes[Chave] = daCamera = new Dictionary<string, int>();
+            daCamera[e.Id] = int.Parse(e.Texto);
+            LembrarConfig();
+        }
+
+        // ---------- câmera ----------
+
+        private void MudouACamera(EstadoCamera nova)
+        {
+            EstadoCamera antes = _camera;
+            _camera = nova;
+            if (nova.Conectada && (!antes.Conectada || antes.Chave != nova.Chave))
+            {
+                if (_config.UltimaChave != nova.Chave)
+                {
+                    _config.UltimaChave = nova.Chave;
+                    _atual = null;
+                    LembrarConfig();
+                }
+                if (_armazem.Aviso == null || antes.Nome != null) Falar(!SemPosicoes ? $"{nova.Nome} conectada"
+                    : NaMemoria ? "Por VISCA, as cenas ficam na memória da câmera. Segure um número por 1 segundo para gravar."
+                    : "Mire com as setas e segure um número por 1 segundo para gravar a posição.");
+                DevolverAjustes();
+            }
+            if (!nova.Conectada && antes.Conectada)
+            {
+                _atual = null;
+                _teste = null;
+            }
+            if (!nova.Conectada && (antes.Conectada || _mensagem == Procurando || _mensagem == Reconectando)) Falar(nova.Problema);
+        }
+
+        private void DevolverAjustes()
+        {
+            if (_config.Ajustes.TryGetValue(Chave, out Dictionary<string, int> ajustes))
+                foreach (KeyValuePair<string, int> a in ajustes) Pedir("ajustarPara", a.Key, a.Value);
+            if (_config.Imagem.TryGetValue(Chave, out string imagem) && imagem != Imagens[0]) Pedir("imagem", imagem);
+        }
+
+        private void EscolherCamera(string id)
+        {
+            id = string.IsNullOrWhiteSpace(id) ? MotorCamera.Automatica : id.Trim();
+            if (id.StartsWith(DaRede))
+            {
+                if (!FabricaCameras.RedeCerta(id.Substring(DaRede.Length))) { Falar(FabricaCameras.PedidoDeIp); return; }
+                _config.Rede = id;
+            }
+            _config.Camera = id;
+            _cameras = null;
+            LembrarConfig();
+            Falar(Procurando);
+            AbrirCamera();
+        }
+
+        private string Trocados => _config.Trocados.TryGetValue(Chave, out string t) ? t : "";
+
+        /// <summary>Câmera de cabeça para baixo no teto, ou com um eixo ao contrário: a seta volta a apontar para onde a imagem vai.</summary>
+        private void Trocar(string eixo)
+        {
+            if (eixo != "x" && eixo != "y") return;
+            string antes = Trocados;
+            bool liga = !antes.Contains(eixo);
+            _config.Trocados[Chave] = string.Concat(new[] { "x", "y" }.Where(e => e == eixo ? liga : antes.Contains(e)));
+            LembrarConfig();
+            Falar((eixo == "x" ? "Esquerda e direita " : "Cima e baixo ") + (liga ? "trocados" : "no normal"));
+        }
+
+        /// <summary>A lista vem do Windows, que não conhece a câmera da rede: ela entra pelo último endereço usado.</summary>
+        private CameraDisponivel[] ComARede()
+        {
+            if (_cameras == null || _config.Rede == null) return _cameras;
+            var rede = new CameraDisponivel { Id = _config.Rede, Nome = "VISCA em " + _config.Rede.Substring(DaRede.Length) };
+            return _cameras.Where(c => c.Id != FabricaCameras.Simulada).Concat(new[] { rede }).Concat(_cameras.Where(c => c.Id == FabricaCameras.Simulada)).ToArray();
+        }
+
+        private void Testar()
+        {
+            if (!_camera.Conectada) { Falar(_camera.Problema ?? "A câmera não está conectada."); return; }
+            _atual = null;
+            _teste = new TestePainel { Rodando = true, Etapa = "Começando" };
+            _motor(new Pedido { Tipo = "testar" });
+        }
+
+        private void MudouOTeste(Evento e)
+        {
+            if (e.Id == "cancelado") { _teste = null; Falar(e.Texto); return; }
+            _teste = e.Certo
+                ? new TestePainel { Progresso = 1, Relatorio = e.Texto }
+                : new TestePainel { Rodando = true, Progresso = e.Progresso, Etapa = e.Texto };
+            if (e.Certo) Falar("Teste pronto. Leia o resultado.");
+        }
+
+        // ---------- disco e tela ----------
+
+        private void LembrarPresets(int espera, bool soSeMudou = false)
+        {
+            if (soSeMudou && _gravarPresetsEm == null) return;
+            _gravarPresetsEm = _relogio() + espera;
+            GravarPendentes(_relogio());
+        }
+
+        private void LembrarConfig() => _gravarConfigEm = _gravarConfigEm ?? _relogio() + 100;
+
+        private void GravarPendentes(long agora)
+        {
+            if (_gravarPresetsEm <= agora) { _gravarPresetsEm = null; Guardar("presets", _presets); }
+            if (_gravarConfigEm <= agora) { _gravarConfigEm = null; Guardar("config", _config); }
+        }
+
+        private void Guardar(string nome, object valor)
+        {
+            try { _armazem.Gravar(nome, valor); }
+            catch (Exception e) when (e is System.IO.IOException || e is UnauthorizedAccessException)
+            {
+                Falar("Não consegui salvar no disco: " + e.Message);
+            }
+        }
+
+        private void Falar(string texto, Action desfazer = null)
+        {
+            _mensagem = texto;
+            _desfazer = desfazer;
+        }
+
+        public EstadoPainel Estado() => new EstadoPainel
+        {
+            Modo = _modo,
+            Editando = _editando,
+            Selecionada = _selecionada,
+            Segurando = _gravou ? null : _segurando,
+            Velocidade = VelocidadeAgora,
+            Mensagem = _mensagem,
+            Desfazer = _desfazer != null,
+            Fixa = _config.Fixa,
+            Aviso = _aviso,
+            Apertadas = _fisicas.Concat(_daTela).Distinct().OrderBy(t => t).Select(t => t.ToString()).ToArray(),
+            Teclas = Enumerable.Range(0, 10).Select(Desenhar).ToArray(),
+            Camera = _camera,
+            Teste = _teste,
+            Cameras = ComARede(),
+            Escolhida = _config.Camera,
+            Trocados = Trocados
+        };
+
+        private TeclaPainel Desenhar(int n)
+        {
+            Cena c = CenaDe(n);
+            return new TeclaPainel
+            {
+                Emoji = c?.Emoji, Nome = c?.Nome, Atual = _atual == n,
+                Estado = c == null ? "livre" : PosicaoDe(n) != null ? "pronta" : "vazia"
+            };
+        }
+    }
+}

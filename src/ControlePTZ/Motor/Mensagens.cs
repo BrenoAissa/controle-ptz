@@ -1,0 +1,69 @@
+using System.Web.Script.Serialization;
+
+namespace ControlePTZ.Motor
+{
+    /// <summary>O que o painel pede ao motor. Uma linha de JSON por pedido.</summary>
+    public sealed class Pedido
+    {
+        public string Tipo { get; set; }
+        public string Id { get; set; }
+        public string Nome { get; set; }
+        public double X { get; set; }
+        public double Y { get; set; }
+        public double Z { get; set; }
+        public int N { get; set; }
+        /// <summary>Em "abrir", quer dizer que a câmera pode ter ficado andando.</summary>
+        public bool Liga { get; set; }
+        public Posicao Posicao { get; set; }
+    }
+
+    /// <summary>O que o motor conta ao painel.</summary>
+    public sealed class Evento
+    {
+        public string Tipo { get; set; }
+        public string Id { get; set; }
+        public string Texto { get; set; }
+        public int N { get; set; }
+        public bool Certo { get; set; }
+        public double Progresso { get; set; }
+        public Posicao Posicao { get; set; }
+        public EstadoCamera Estado { get; set; }
+        public CameraDisponivel[] Cameras { get; set; }
+    }
+
+    public sealed class CameraDisponivel
+    {
+        public string Id { get; set; }
+        public string Nome { get; set; }
+        /// <summary>Modelo da câmera: os presets gravados valem para esta chave.</summary>
+        public string Chave { get; set; }
+    }
+
+    public sealed class EstadoCamera
+    {
+        public bool Conectada { get; set; }
+        public string Nome { get; set; }
+        public string Chave { get; set; }
+        public string Problema { get; set; }
+        /// <summary>O que esta câmera faz por esta conexão: mover, zoom, presets, seguir...</summary>
+        public string[] Tem { get; set; } = new string[0];
+        public double Zoom { get; set; }
+        public double Vezes { get; set; }
+        public bool Movendo { get; set; }
+        public bool Viajando { get; set; }
+        public bool Testando { get; set; }
+        public bool? FocoAuto { get; set; }
+        public bool Contraluz { get; set; }
+        public string Imagem { get; set; }
+        public bool Seguindo { get; set; }
+        public bool MenuAberto { get; set; }
+        public bool Dormindo { get; set; }
+    }
+
+    public static class Json
+    {
+        public static string Escrever(object objeto) => Serializador().Serialize(objeto);
+        public static T Ler<T>(string texto) => Serializador().Deserialize<T>(texto);
+        private static JavaScriptSerializer Serializador() => new JavaScriptSerializer { MaxJsonLength = 4 * 1024 * 1024 };
+    }
+}

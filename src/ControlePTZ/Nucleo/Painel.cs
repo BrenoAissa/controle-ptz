@@ -1,0 +1,59 @@
+using ControlePTZ.Motor;
+
+namespace ControlePTZ.Nucleo
+{
+    /// <summary>Um toque na tela. Nomes curtos porque viajam muitas vezes por segundo.</summary>
+    public sealed class AcaoPainel
+    {
+        /// <summary>O que fazer.</summary>
+        public string A { get; set; }
+        /// <summary>Tecla da tela e se ela está apertada.</summary>
+        public string K { get; set; }
+        public bool D { get; set; }
+        public double X { get; set; }
+        public double Y { get; set; }
+        public string V { get; set; }
+        public int N { get; set; }
+    }
+
+    public sealed class TeclaPainel
+    {
+        public string Emoji { get; set; }
+        public string Nome { get; set; }
+        /// <summary>livre: sem nome nem posição. vazia: tem nome e falta gravar. pronta: leva a câmera.</summary>
+        public string Estado { get; set; }
+        public bool Atual { get; set; }
+    }
+
+    public sealed class TestePainel
+    {
+        public bool Rodando { get; set; }
+        public double Progresso { get; set; }
+        public string Etapa { get; set; }
+        public string Relatorio { get; set; }
+    }
+
+    /// <summary>Tudo o que a tela precisa para se desenhar. Ela não guarda nada por conta própria.</summary>
+    public sealed class EstadoPainel
+    {
+        public bool Modo { get; set; }
+        public bool Editando { get; set; }
+        public int? Selecionada { get; set; }
+        /// <summary>Número que está sendo segurado para gravar.</summary>
+        public int? Segurando { get; set; }
+        public int Velocidade { get; set; }
+        public string Mensagem { get; set; }
+        public bool Desfazer { get; set; }
+        public bool Fixa { get; set; }
+        /// <summary>Problema que continua na tela até ser resolvido.</summary>
+        public string Aviso { get; set; }
+        public string[] Apertadas { get; set; }
+        public TeclaPainel[] Teclas { get; set; }
+        public EstadoCamera Camera { get; set; }
+        public TestePainel Teste { get; set; }
+        public CameraDisponivel[] Cameras { get; set; }
+        public string Escolhida { get; set; }
+        /// <summary>Lados trocados nesta câmera: "x" para esquerda e direita, "y" para cima e baixo.</summary>
+        public string Trocados { get; set; }
+    }
+}
