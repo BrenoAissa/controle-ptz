@@ -20,6 +20,7 @@
     <DebugType>embedded</DebugType>
     <!-- Os erros do registro mostram arquivo e linha, sem o caminho da pasta de quem compilou. -->
     <PathMap>$(MSBuildProjectDirectory)=ControlePTZ</PathMap>
+    <EnableSourceLink>false</EnableSourceLink>
     <GenerateSupportedRuntime>false</GenerateSupportedRuntime>
     <AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
   </PropertyGroup>
