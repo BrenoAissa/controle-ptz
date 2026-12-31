@@ -12,15 +12,19 @@ namespace ControlePTZ.Testes
         public sealed class Aparelho
         {
             public CameraDisponivel Info; public Func<ICamera> Cria; public bool Ligado = true; public Ligada Aberta;
+            /// <summary>Cabo de rede solto: nenhum comando dá erro e nenhum chega.</summary>
+            public bool Mudo;
         }
 
         internal sealed class Ligada : Gravadora
         {
             private readonly Aparelho _aparelho;
+            private int _silencios;
             public Ligada(Aparelho a, ICamera dentro, Func<long> agora) : base(dentro, agora) { _aparelho = a; }
-            public override bool Viva() => _aparelho.Ligado;
-            public override void Girar(Eixo eixo, int velocidade) { Exigir(); base.Girar(eixo, velocidade); }
-            public override void Apontar(Eixo eixo, int valor) { Exigir(); base.Apontar(eixo, valor); }
+            public override bool Viva() => _aparelho.Ligado && (_silencios = _aparelho.Mudo ? _silencios + 1 : 0) < 3;
+            public override void Girar(Eixo eixo, int velocidade) { Exigir(); if (!_aparelho.Mudo) base.Girar(eixo, velocidade); }
+            public override void Apontar(Eixo eixo, int valor) { Exigir(); if (!_aparelho.Mudo) base.Apontar(eixo, valor); }
+            public override int? Ler(Eixo eixo) => _aparelho.Mudo ? null : base.Ler(eixo);
             private void Exigir() { if (!_aparelho.Ligado) throw new CameraException("sumiu"); }
         }
 
@@ -39,7 +43,7 @@ namespace ControlePTZ.Testes
 
         public ICamera Abrir(string id)
         {
-            Aparelho a = Aparelhos.FirstOrDefault(x => x.Ligado && x.Info.Id == id) ?? throw new CameraException("não achei");
+            Aparelho a = Aparelhos.FirstOrDefault(x => x.Ligado && !x.Mudo && x.Info.Id == id) ?? throw new CameraException("não achei");
             return a.Aberta = new Ligada(a, a.Cria(), _agora);
         }
     }
@@ -177,6 +181,27 @@ namespace ControlePTZ.Testes
             Assert.NotEqual(ptz.Recursos.FaixaDe(eixo).Max, parou);
             b.Esperar(500);
             Assert.Equal(parou, ptz.Ler(eixo));
+        }
+
+        [Theory]
+        [InlineData(3000, false)]
+        [InlineData(8000, true)]
+        public void Parada_que_se_perdeu_na_rede_vai_de_novo_quando_a_camera_volta(int fora, bool caiu)
+        {
+            var b = new BancadaMotor(comPtz: false);
+            ICamera ptz = b.Ptz();
+            Tomadas.Aparelho rede = b.Tomadas.Ligar("PTZ da igreja", "usb-1111-2222", () => new Gravadora(ptz, () => b.Agora));
+            b.Pedir("abrir", p => p.Id = "auto"); b.Esperar(300);
+            b.Pedir("mover", p => p.X = 0.2); b.Esperar(200);
+            rede.Mudo = true; b.Esperar(fora); // a tecla foi solta e a parada saiu sem erro, mas não chegou
+            Assert.Equal(!caiu, b.Estado.Conectada);
+            rede.Mudo = false; b.Esperar(2500);
+            Assert.True(b.Estado.Conectada);
+
+            int parou = ptz.Ler(Eixo.Pan).Value;
+            Assert.InRange(parou, 1, 169);
+            b.Esperar(500);
+            Assert.Equal(parou, ptz.Ler(Eixo.Pan));
         }
 
         [Fact]
@@ -479,6 +504,26 @@ namespace ControlePTZ.Testes
             else b.Pedir("funcao", p => { p.Id = pedido == "seguir" ? "Seguir" : "Recalibrar"; p.Liga = true; });
             int antes = b.Camera.Comandos.Count;
             b.Esperar(1500);
+            Assert.DoesNotContain(b.Camera.Comandos.Skip(antes), c => c.Tipo == "girar" || c.Tipo == "insistir");
+        }
+
+        [Theory]
+        [InlineData("centro")]
+        [InlineData("memoria")]
+        [InlineData("seguir")]
+        public void Pacote_perdido_na_rede_nao_corta_o_que_a_camera_faz_sozinha(string pedido)
+        {
+            var b = new BancadaMotor(comPtz: false);
+            Tomadas.Aparelho rede = b.Tomadas.Ligar("PTZ da igreja", "usb-1111-2222", () => new ComRecursos(b.PtzPorVisca(), () => b.Agora, r => r.PresetsNaCamera = true));
+            b.Pedir("abrir", p => p.Id = "auto"); b.Esperar(500);
+            b.Segurar(1, 0, 500);
+            b.Pedir("parar"); b.Esperar(1000);
+            if (pedido == "seguir") b.Pedir("funcao", p => { p.Id = "Seguir"; p.Liga = true; });
+            else b.Pedir(pedido, p => p.N = 4);
+            int antes = b.Camera.Comandos.Count;
+            rede.Mudo = true; b.Esperar(2100);
+            rede.Mudo = false; b.Esperar(2500);
+            Assert.True(b.Estado.Conectada);
             Assert.DoesNotContain(b.Camera.Comandos.Skip(antes), c => c.Tipo == "girar" || c.Tipo == "insistir");
         }
 

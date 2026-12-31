@@ -13,6 +13,9 @@ namespace ControlePTZ.Motor
         private const int Intervalo = 60;
         private const int SemConfirmacao = 500;
         private const int RepetirParada = 200;
+        /// <summary>Quanto uma queda pode levar para aparecer: pela rede, cabo solto não dá erro, só silêncio.</summary>
+        private const int QuedaSilenciosa = 20000;
+        private const long Nunca = long.MinValue / 2;
 
         /// <summary>O começo é mais lento: um toque curto vira ajuste fino.</summary>
         private const int Rampa = 350;
@@ -54,11 +57,12 @@ namespace ControlePTZ.Motor
         private Viagem _viagem;
         private double _zoom, _alvoZoom, _zoomNoInicio;
         private int? _zoomEnviado;
-        private long _zoomQuando = long.MinValue / 2;
+        private long _zoomQuando = Nunca;
         private int _nivelZoom;
         private long _pulsoZoomAte;
         private int _pulsoZoomSentido;
         private long _validade, _proximo, _repetirEm, _ultimoTick, _comecouAAndar, _conferirEm, _vigiarEm;
+        private long _andouEm = Nunca;
         private double _fatorZoom = 1;
         private int _vez, _semNoticia;
         private bool _posicaoConfiavel, _mudouDeSentido;
@@ -117,10 +121,10 @@ namespace ControlePTZ.Motor
             PararEixos(agora);
         }
 
-        /// <summary>A última ordem de velocidade que chegou à câmera foi de andar.</summary>
-        public bool FaltouParar => _pan.Enviado != 0 || _tilt.Enviado != 0 || _nivelZoom != 0;
+        /// <summary>A câmera tinha ordem de andar há pouco. Se ela deixou de responder, a parada pode ter se perdido.</summary>
+        public bool AndouHaPouco(long agora) => agora - _andouEm < QuedaSilenciosa;
 
-        /// <summary>Para uma câmera que outra conexão pode ter deixado andando: não dá para saber o que anda, então para tudo.</summary>
+        /// <summary>Para uma câmera que pode ter ficado andando. Não dá para saber o que anda, então para tudo.</summary>
         public void PararDeVez(long agora)
         {
             if (_camera.Recursos.Zoom == null && _camera.Recursos.VelocidadeZoom > 0) Contar(agora, () => _camera.Girar(Eixo.Zoom, 0));
@@ -135,6 +139,7 @@ namespace ControlePTZ.Motor
         {
             if (Movendo || Viajando) Parar(agora);
             _repetirEm = _vigiarEm = _conferirEm = 0;
+            _andouEm = Nunca;
         }
 
         /// <summary>Cliques do scroll: positivos aproximam. Vários cliques se somam em um destino só.</summary>
@@ -172,7 +177,7 @@ namespace ControlePTZ.Motor
             _repetirEm = 0;
             _conferirEm = 0;
             _vigiarEm = 0;
-            _zoomQuando = long.MinValue / 2;
+            _zoomQuando = Nunca;
 
             var viagem = new Viagem { Limite = agora + 25000 };
             Incluir(viagem, Eixo.Pan, destino.Pan);
@@ -186,6 +191,7 @@ namespace ControlePTZ.Motor
         {
             double segundos = _ultimoTick == 0 ? 0 : Math.Min(0.2, (agora - _ultimoTick) / 1000.0);
             _ultimoTick = agora;
+            if (_pan.Enviado != 0 || _tilt.Enviado != 0 || _nivelZoom != 0) _andouEm = agora;
 
             if (Movendo && agora > _validade) Parar(agora);
             if (_repetirEm != 0 && agora >= _repetirEm)

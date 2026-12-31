@@ -80,7 +80,7 @@ O resultado é um arquivo só, `src/ControlePTZ/bin/Release/net48/ControlePTZ.ex
 
 ## Por dentro
 
-O mesmo `.exe` roda em dois processos. O painel recebe as teclas e o mouse, e o motor fala com a câmera. A cada 100 ms o painel confirma que a tecla continua apertada, e sem confirmação por 500 ms o motor para a câmera. Se o motor travar, o painel liga outro, e a primeira ordem dele é parar a câmera.
+O mesmo `.exe` roda em dois processos. O painel recebe as teclas e o mouse, e o motor fala com a câmera. A cada 100 ms o painel confirma que a tecla continua apertada, e sem confirmação por 500 ms o motor para a câmera. Se o motor travar, o painel liga outro, e a primeira ordem dele é parar a câmera. A parada também vai de novo quando o cabo ou a rede volta depois de cair com a câmera girando.
 
 O trecho do USB foi comparado com oito projetos que já movem câmeras UVC no Windows: veja a [conferência do USB](docs/conferencia-usb.md).
 

@@ -26,7 +26,7 @@ A comparação não substitui o teste na câmera. A HCSTVCON HC-HK10UH, para a q
 - Faltava trocar os lados para a câmera presa de cabeça para baixo.
 - As cenas ficavam acesas em uma câmera que anda mas não informa a posição.
 - Uma câmera que não respondia a nenhuma leitura de posição caía e voltava a cada 6 segundos, porque o silêncio era tomado como cabo solto. O defeito apareceu com uma webcam de verdade.
-- Uma câmera que ficasse girando quando o cabo soltava continuava girando depois de reconectar.
+- Uma câmera que ficasse girando quando o cabo soltava continuava girando depois de reconectar. Na rede acontecia o mesmo quando a ordem de parar se perdia.
 
 ## Com o OBS aberto
 

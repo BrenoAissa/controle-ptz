@@ -36,7 +36,9 @@ namespace ControlePTZ.Motor
         private bool _contraluz, _seguindo, _menu, _dormindo;
         /// <summary>A câmera já contou onde está. Ter o controle de posição não garante isso, e sem isso não há cena.</summary>
         private bool _sabeOnde;
-        /// <summary>A câmera sumiu com ordem de andar. A parada vai assim que ela voltar.</summary>
+        /// <summary>Ela contava onde estava e deixou de responder.</summary>
+        private bool _calada;
+        /// <summary>A conexão acabou e a câmera pode estar andando. A parada vai assim que ela voltar.</summary>
         private bool _ficouAndando;
         private long _tentarEm, _lerEm, _lerZoomEm, _vigiarEm, _vivoEm, _estadoEm, _pararFocoEm;
         private long _ultimoManual = long.MinValue / 2;
@@ -52,7 +54,7 @@ namespace ControlePTZ.Motor
             switch (p.Tipo)
             {
                 case "abrir":
-                    Soltar();
+                    Soltar(agora);
                     _ficouAndando |= p.Liga;
                     _querida = p.Id;
                     _preferida = p.Nome;
@@ -89,7 +91,7 @@ namespace ControlePTZ.Motor
             ContarEstado(agora);
         }
 
-        public void Dispose() => Soltar();
+        public void Dispose() => Soltar(0);
 
         // ---------- pedidos ----------
 
@@ -363,7 +365,7 @@ namespace ControlePTZ.Motor
             _mov = new Movimentador(camera);
             _aberta = info;
             _problema = null;
-            _seguindo = _menu = _dormindo = _sabeOnde = false;
+            _seguindo = _menu = _dormindo = _sabeOnde = _calada = false;
             _vigiarEm = agora + EntreLeituras;
             Protegido(agora, () =>
             {
@@ -381,11 +383,11 @@ namespace ControlePTZ.Motor
             _contraluz = contraluz != null && _camera.LerAjuste(Ajuste.Contraluz) == contraluz.Max;
         }
 
-        private void Soltar()
+        private void Soltar(long agora)
         {
             if (_camera == null) return;
+            _ficouAndando |= _mov.AndouHaPouco(agora);
             try { _mov.Parar(0); } catch (CameraException) { }
-            _ficouAndando |= _mov.FaltouParar;
             _camera.Dispose();
             _camera = null;
             _mov = null;
@@ -407,7 +409,7 @@ namespace ControlePTZ.Motor
 
         private void Perder(long agora)
         {
-            Soltar();
+            Soltar(agora);
             _problema = "A câmera parou de responder. Confira o cabo.";
             _tentarEm = agora + 500;
         }
@@ -471,7 +473,10 @@ namespace ControlePTZ.Motor
             _lerEm = agora + EntreLeituras;
             Posicao p = LerPosicao();
             _parada = p;
-            _sabeOnde |= p.Pan != null || p.Tilt != null;
+            bool respondeu = p.Pan != null || p.Tilt != null;
+            if (respondeu && _calada && _mov.AndouHaPouco(agora)) _mov.PararDeVez(agora);
+            _calada = _sabeOnde && !respondeu;
+            _sabeOnde |= respondeu;
             _zoomLido = p.Zoom;
             if (p.FocoAutomatico != null) _focoAuto = p.FocoAutomatico;
         }
