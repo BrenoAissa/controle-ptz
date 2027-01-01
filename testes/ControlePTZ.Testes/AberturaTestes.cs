@@ -81,7 +81,14 @@ namespace ControlePTZ.Testes
         public void Resposta_estranha_nao_vira_aviso(string corpo, string estado) => Assert.Null(Perguntar(Site(corpo, estado), out _));
 
         [Fact]
-        public void Sem_internet_nao_ha_aviso_nem_erro() => Assert.Null(VersaoNova.Perguntar($"http://127.0.0.1:{ServidorObs.PortaLivre()}/latest"));
+        public void Sem_internet_nao_ha_aviso_nem_erro()
+        {
+            var vaga = new TcpListener(IPAddress.Loopback, 0);
+            vaga.Start();
+            int porta = ((IPEndPoint)vaga.LocalEndpoint).Port;
+            vaga.Stop(); // ninguém responde nesta porta
+            Assert.Null(VersaoNova.Perguntar($"http://127.0.0.1:{porta}/latest"));
+        }
 
         [Fact]
         public void O_que_a_1_4_guardou_continua_valendo_e_as_fotos_saem_do_computador()
@@ -95,13 +102,16 @@ namespace ControlePTZ.Testes
                     + "\"Segura\":true,\"Cobre\":true,\"Cobertura\":\"Celular\",\"Junto\":true,\"Fonte\":null,\"Folga\":2},\"VersaoDispensada\":null}");
                 File.WriteAllText(Path.Combine(pasta.Caminho, "presets.json"),
                     "{\"Cenas\":{\"4\":{\"Nome\":\"Mesa\",\"Obs\":\"PREGADOR\"}},\"Posicoes\":{\"usb-1111-2222\":{\"4\":{\"Pan\":30,\"Tilt\":5,\"Zoom\":200}}}}");
-                var obs = new ObsDeMentira();
-                using (var a = new Aplicativo(pasta, obs: obs))
+                using (var a = new Aplicativo(pasta))
                 {
                     Assert.False(Directory.Exists(fotos));
-                    Assert.Equal(new object[] { 4460, true, 2 }, new object[] { obs.Porta, a.Tela().Obs.Segura, a.Tela().Obs.Folga });
+                    Assert.Equal(2, a.Tela().Velocidade);
                     Assert.Equal(new[] { "Mesa", "pronta" }, new[] { a.Numero(4).Nome, a.Numero(4).Estado });
-                    a.Toque(Tecla.N4); a.Esperar(6000);
+                    a.Pedidos.Clear();
+                    a.Toque(Tecla.N4);
+                    Assert.Equal("Indo para Mesa…", a.Mensagem);
+                    Assert.Single(a.Pedidos, p => p.Tipo == "ir"); // a câmera parte no toque, sem esperar por ninguém
+                    a.Esperar(6000);
                     Assert.Equal(30, a.Pan);
                 }
             }

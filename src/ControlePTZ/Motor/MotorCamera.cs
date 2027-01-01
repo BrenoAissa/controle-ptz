@@ -18,11 +18,6 @@ namespace ControlePTZ.Motor
     {
         public const string Automatica = "auto";
         private const int EntreTentativas = 2000, EntreLeituras = 2000, MesmoGesto = 3000;
-        /// <summary>O passo de uma PTZ comum, para prever quando ela chega: o giro, a lente de ponta a ponta e o arranque.</summary>
-        private const double GrausPorSegundo = 100, SegundosDaLente = 2.5;
-        private const int Arranque = 300;
-        /// <summary>Indo pela memória da câmera (VISCA), ninguém avisa que ela chegou.</summary>
-        private const int ViagemSemNoticia = 2500;
 
         private readonly IFabricaCameras _fabrica;
         private readonly Action<Evento> _emitir;
@@ -56,8 +51,6 @@ namespace ControlePTZ.Motor
         private bool _ficouAndando;
         private long _tentarEm, _lerEm, _lerZoomEm, _vigiarEm, _vivoEm, _estadoEm, _pararFocoEm;
         private long _ultimoManual = long.MinValue / 2;
-        /// <summary>Antes desta hora, a câmera não pode ter chegado, mesmo que diga que sim.</summary>
-        private long _previsaoEm;
 
         public MotorCamera(IFabricaCameras fabrica, Action<Evento> emitir)
         {
@@ -154,7 +147,7 @@ namespace ControlePTZ.Motor
                     if (!r.PresetsNaCamera) break;
                     if (!p.Liga) { SoltarSeguir(); Lembrar(); _parada = null; _mov.Entregar(agora); }
                     _camera.Memoria(p.Liga, p.N);
-                    _emitir(new Evento { Tipo = p.Liga ? "leitura" : "chegou", Id = p.Id, Certo = true, N = p.Liga ? 0 : ViagemSemNoticia });
+                    _emitir(new Evento { Tipo = p.Liga ? "leitura" : "chegou", Id = p.Id, Certo = true });
                     break;
                 case "ajustar": AjustarUmPasso(LerAjuste(p.Id), p.N); break;
                 case "ajusteNormal":
@@ -184,7 +177,6 @@ namespace ControlePTZ.Motor
 
         private void Viajar(string id, Posicao destino, long agora)
         {
-            _previsaoEm = agora + Previsao(LerPosicao(), destino);
             _destino = id;
             _parada = destino;
             _refixacoes = 0;
@@ -197,22 +189,6 @@ namespace ControlePTZ.Motor
             }, agora);
         }
 
-        /// <summary>
-        /// O menor tempo que o caminho leva, pela distância. Há câmera que responde com o destino enquanto ainda gira, e quem esconde o
-        /// giro na live precisa saber quanto falta.
-        /// </summary>
-        private int Previsao(Posicao de, Posicao ate)
-        {
-            Recursos r = _camera.Recursos;
-            double giro = Math.Max(Distancia(de.Pan, ate.Pan), Distancia(de.Tilt, ate.Tilt)) / GrausPorSegundo;
-            double lente = r.Zoom == null || de.Zoom == null || ate.Zoom == null ? 0
-                : Math.Abs(Movimentador.FracaoDoZoom(r.Zoom, ate.Zoom.Value) - Movimentador.FracaoDoZoom(r.Zoom, de.Zoom.Value)) * SegundosDaLente;
-            double maior = Math.Max(giro, lente);
-            return maior == 0 ? 0 : Arranque + (int)(maior * 1000);
-        }
-
-        private static double Distancia(int? a, int? b) => a == null || b == null ? 0 : Math.Abs(a.Value - b.Value);
-
         private void Centro(Recursos r, long agora)
         {
             if (_menu) { _camera.Centro(); return; } // com o menu aberto, a casinha do controle é o OK
@@ -224,7 +200,7 @@ namespace ControlePTZ.Motor
                 _mov.Entregar(agora);
                 _camera.Centro();
                 _mov.ZoomPara(0, agora);
-                _emitir(new Evento { Tipo = "chegou", Id = "centro", Certo = true, N = ViagemSemNoticia });
+                _emitir(new Evento { Tipo = "chegou", Id = "centro", Certo = true });
                 return;
             }
             Viajar("centro", new Posicao { Pan = Meio(r.Pan), Tilt = Meio(r.Tilt), Zoom = r.Zoom?.Min }, agora);
@@ -509,7 +485,7 @@ namespace ControlePTZ.Motor
             }
             else if (viajava && !_mov.Viajando && _destino != null)
             {
-                _emitir(new Evento { Tipo = "chegou", Id = _destino, Certo = _mov.ChegouCerto, N = (int)Math.Max(0, _previsaoEm - agora) });
+                _emitir(new Evento { Tipo = "chegou", Id = _destino, Certo = _mov.ChegouCerto });
                 _destino = null;
             }
             if (_pararFocoEm != 0 && agora >= _pararFocoEm)
@@ -597,7 +573,6 @@ namespace ControlePTZ.Motor
             return new EstadoCamera
             {
                 Conectada = true,
-                Id = _aberta.Id,
                 Nome = _aberta.Nome ?? _camera.Nome,
                 Chave = _aberta.Chave,
                 Tem = Capacidades(r).ToArray(),

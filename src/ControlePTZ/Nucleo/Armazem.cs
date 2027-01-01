@@ -20,20 +20,6 @@ namespace ControlePTZ.Nucleo
         public Dictionary<string, Dictionary<string, Posicao>> Posicoes { get; set; } = new Dictionary<string, Dictionary<string, Posicao>>();
     }
 
-    /// <summary>A ligação com o OBS. Só existe depois que a pessoa liga.</summary>
-    public sealed class ConfigObs
-    {
-        public const int PortaPadrao = 4455;
-        /// <summary>Cifrada pelo <see cref="Cofre"/>. Vazia: o OBS não pede senha.</summary>
-        public string Senha { get; set; }
-        public int Porta { get; set; } = PortaPadrao;
-        public bool Segura { get; set; } = true;
-        /// <summary>Câmera do OBS escolhida na mão. Nulo: o programa acha.</summary>
-        public string Fonte { get; set; }
-        /// <summary>Quanto esperar depois que a câmera chega: pouco, normal ou mais.</summary>
-        public int Folga { get; set; } = 1;
-    }
-
     public sealed class Config
     {
         public int Velocidade { get; set; } = 1;
@@ -51,7 +37,6 @@ namespace ControlePTZ.Nucleo
         public List<string> PorPosicao { get; set; } = new List<string>();
         /// <summary>Modelo da câmera → o comando que a faz girar, e dar zoom, sem parar a cada passo.</summary>
         public Dictionary<string, JeitoDaCamera> Jeitos { get; set; } = new Dictionary<string, JeitoDaCamera>();
-        public ConfigObs Obs { get; set; }
         /// <summary>Janela pequena, só com as cenas.</summary>
         public bool Compacto { get; set; }
         /// <summary>Versão nova cujo aviso a pessoa dispensou.</summary>

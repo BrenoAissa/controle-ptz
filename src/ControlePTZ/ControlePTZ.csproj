@@ -11,7 +11,7 @@
     <AssemblyName>ControlePTZ</AssemblyName>
     <Product>Controle PTZ</Product>
     <Description>Controle de câmera PTZ pelo teclado numérico, setas e mouse</Description>
-    <Version>1.5.0</Version>
+    <Version>1.6.0</Version>
     <NeutralLanguage>pt-BR</NeutralLanguage>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Recursos\icone.ico</ApplicationIcon>
@@ -28,7 +28,6 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4443.33" GeneratePathProperty="true" />
     <Reference Include="System.Web.Extensions" />
-    <Reference Include="System.Security" />
   </ItemGroup>
 
   <!-- Tudo dentro de um arquivo só: as bibliotecas do WebView2 viajam embutidas no .exe. -->

@@ -8,7 +8,7 @@ A câmera pode estar ligada por USB (padrão UVC), pela rede ou por cabo serial 
 
 ## O que já foi testado
 
-O teclado, as cenas e o painel foram testados com uma câmera simulada. O USB foi testado com uma webcam comum, que aceita brilho e contraste mas não se move. O VISCA e a ligação com o OBS foram testados com programas que imitam a câmera e o servidor do OBS 33.
+O teclado, as cenas e o painel foram testados com uma câmera simulada. O USB foi testado com uma webcam comum, que aceita brilho e contraste mas não se move. O VISCA foi testado com um programa que imita a câmera.
 
 O primeiro uso em uma câmera PTZ foi na HCSTVCON HC-HK10UH, por USB, com o OBS transmitindo. O zoom funcionou. Ela aceita o comando de girar e não sai do lugar, então o programa passa a mandar a posição, e assim as setas para os lados funcionaram. Com a seta segurada, o movimento saía em lances: um vídeo da tela mostrou que ela trata cada posição como um movimento completo, com arranque e freada. A 1.2.0 procura um comando que gire sem parar e, se não achar, anda em passos curtos. Isso ainda não foi testado nela.
 
@@ -27,17 +27,17 @@ A luz do Num Lock mostra de quem é o teclado. Acesa, o teclado numérico e as s
 | Tecla | O que faz |
 |---|---|
 | 0 a 9 | Levam a câmera até a cena |
-| / | Gravar. Fica aceso, e o próximo número guarda a posição atual. Se o número já tem uma cena, segure ele até a tecla encher |
+| / | Gravar. Fica aceso, e o próximo número guarda a posição atual, com botão para desfazer |
 | Setas | Movem a câmera enquanto estão seguradas |
 | Shift com as setas | Movem bem devagar |
 | + e − do teclado numérico, ou a roda do mouse sobre o painel | Zoom |
-| Enter do teclado numérico, segurado | Centro, com o zoom aberto |
+| Enter do teclado numérico | Centro, com o zoom aberto |
 | Vírgula do teclado numérico | Volta para onde a câmera estava antes |
 | * | Foco automático ou fixo. Só esta tecla e o botão mudam o foco: trocar de cena ou dar zoom não mexe nele |
 
 Combinações com Ctrl, Alt ou a tecla Windows continuam indo para os outros programas.
 
-Gravar por cima e ir ao centro pedem a tecla segurada porque um toque sem querer estragaria a live. Uma gravação pode ser desfeita por 2 minutos, no botão ao lado do visor. Enquanto a câmera vai para uma cena, a tecla dela fica piscando.
+Uma gravação pode ser desfeita por 2 minutos, no botão ao lado do visor. Enquanto a câmera vai para uma cena, a tecla dela fica piscando.
 
 ## Modo compacto
 
@@ -57,21 +57,6 @@ Se as setas saírem ao contrário, como em uma câmera presa de cabeça para bai
 O programa guarda como cada câmera anda, para a seta responder no primeiro toque. Se um dia o movimento ficar aos trancos, clique no nome da câmera e escolha ela de novo na lista, que ele descobre outra vez.
 
 Há câmera que aceita o comando comum de girar e não sai do lugar. Nela, o teste experimenta os outros comandos e fica com o que fizer a câmera girar, ou dar zoom, sem parar. Sem o teste, o programa experimenta um por vez quando uma seta ou o zoom fica apertado por mais de 0,7 segundo, e a câmera dá uma parada curta a cada tentativa. Por isso vale fazer o teste antes, fora do ar. Se um comando fizer a câmera girar e ela ignorar a parada, o programa manda a parada por todos os comandos que conhece e descarta aquele.
-
-## Troca de cena com a imagem parada
-
-Esta parte é opcional, e é a única coisa que o programa faz no OBS. Cenas, transições e o que está no ar continuam com quem opera o OBS.
-
-Com uma câmera só, ir de uma cena a outra mostra o giro na live. Ligado ao OBS, o programa segura a imagem de agora, leva a câmera e volta ao vivo quando ela chega. O som continua.
-
-1. No OBS, abra Ferramentas e "Configurações do servidor WebSocket".
-2. Marque "Ativar servidor WebSocket", clique em Aplicar e em "Mostrar informações da conexão".
-3. Copie a senha do servidor. No Controle PTZ, clique em OBS, cole a senha e clique em "Conectar".
-4. Fora do ar, clique em "Experimentar". A imagem da câmera fica parada por 2 segundos no OBS.
-
-Não é preciso criar cenas nem instalar plugins. Enquanto a câmera anda, o programa põe nela o filtro "Atraso de vídeo (Async)", que já vem no OBS, e tira em seguida. Se alguém mexer nas setas ou no zoom, a imagem volta na hora. Se a câmera não chegar, volta em até 6 segundos.
-
-Com mais de uma câmera no OBS, toque na que este programa controla. Se a imagem voltar antes de a câmera parar, escolha "Mais" na espera. A senha fica cifrada pelo Windows e só serve para o seu usuário neste computador.
 
 ## O que funciona em cada conexão
 
@@ -96,7 +81,7 @@ Com a porta vazia, o programa tenta UDP 1259, TCP 5678, TCP 1259 e UDP 52381 (fo
 
 As cenas e as configurações ficam em `%AppData%\ControlePTZ`, junto com as cinco últimas cópias. O arquivo `%LocalAppData%\ControlePTZ\registro.txt` anota conexões e erros.
 
-O programa funciona sem internet e sem cadastro. Ao abrir, ele pergunta ao GitHub qual é a última versão publicada, e a pergunta não leva nada sobre a igreja, a câmera ou o OBS.
+O programa funciona sem internet e sem cadastro. Ao abrir, ele pergunta ao GitHub qual é a última versão publicada, e a pergunta não leva nada sobre a igreja ou a câmera.
 
 ## Compilar
 
@@ -112,8 +97,6 @@ O resultado é um arquivo só, `src/ControlePTZ/bin/Release/net48/ControlePTZ.ex
 ## Por dentro
 
 O mesmo `.exe` roda em dois processos. O painel recebe as teclas e o mouse, e o motor fala com a câmera. A cada 100 ms o painel confirma que a tecla continua apertada, e sem confirmação por 500 ms o motor para a câmera. Se o motor travar, o painel liga outro, e a primeira ordem dele é parar a câmera. A parada também vai de novo quando o cabo ou a rede volta depois de cair com a câmera girando.
-
-Para segurar a imagem, o painel fala com o OBS pelo servidor WebSocket dele, só neste computador. Quatro vezes por segundo ele renova o filtro, e assim o OBS não acumula quadros na memória. Se o programa travar com a imagem parada, ela volta a andar em 2,5 segundos, atrasada, e se acerta quando ele abre de novo.
 
 O trecho do USB foi comparado com oito projetos que já movem câmeras UVC no Windows: veja a [conferência do USB](docs/conferencia-usb.md).
 

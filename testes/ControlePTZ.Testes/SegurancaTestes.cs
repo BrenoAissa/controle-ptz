@@ -26,48 +26,21 @@ namespace ControlePTZ.Testes
 
         // ---------- gravar por cima ----------
 
-        [Fact]
-        public void Um_toque_nao_grava_por_cima_de_uma_cena_pronta()
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void Um_toque_grava_por_cima_de_uma_cena_pronta(bool naTela)
         {
             using (Aplicativo a = ComDuasCenas())
             {
                 int cena = a.Pan, agora = Mire(a, Tecla.Esquerda, 700);
                 Assert.NotEqual(cena, agora);
-                a.Pedidos.Clear();
                 a.Toque(Tecla.Dividir);
-                for (int i = 0; i < 3; i++) a.Toque(Tecla.N4, 300); // apertar de novo é o que se faz quando parece que não pegou
-                a.Esperar(300);
-                Assert.Equal("O 4 já tem Ceia. Para trocar, segure o 4.", a.Mensagem);
-                Assert.True(a.Tela().Gravando);
-                Assert.Empty(a.Pedidos); // nem grava, nem tira a câmera do lugar
-
-                a.Toque(Tecla.Dividir); // desiste
-                a.Toque(Tecla.N4); a.Esperar(5000);
-                Assert.Equal(cena, a.Pan);
-            }
-        }
-
-        [Theory]
-        [InlineData(true)]
-        [InlineData(false)]
-        public void Segurar_o_numero_grava_por_cima(bool naTela)
-        {
-            using (Aplicativo a = ComDuasCenas())
-            {
-                int agora = Mire(a, Tecla.Esquerda, 700);
-                void Aperta(bool desce) { if (naTela) a.Tela("tecla", x => { x.K = "N4"; x.D = desce; }); else if (desce) a.Desce(Tecla.N4); else a.Sobe(Tecla.N4); }
-                void Passa(int ms) { for (; ms > 0; ms -= 50) { a.Esperar(50); if (naTela) a.Tela("vivo"); } }
-
-                a.Toque(Tecla.Dividir);
-                Aperta(true); Passa(500);
-                Assert.Equal("Segure para trocar Ceia…", a.Mensagem);
-                Assert.Equal("N4", a.Tela().Enchendo);
-                Passa(500);
-                Assert.Contains("Gravado no 4", a.Mensagem);
-                Assert.Null(a.Tela().Enchendo);
+                if (!naTela) a.Toque(Tecla.N4);
+                else foreach (bool desce in new[] { true, false }) { a.Tela("tecla", x => { x.K = "N4"; x.D = desce; }); a.Esperar(80); }
+                a.Esperar(200);
+                Assert.Equal("Gravado no 4: Ceia", a.Mensagem);
                 Assert.False(a.Tela().Gravando);
-                Aperta(false); Passa(300);
-                Assert.Contains("Gravado no 4", a.Mensagem);
 
                 a.Toque(Tecla.N1); a.Esperar(5000);
                 a.Toque(Tecla.N4); a.Esperar(5000);
@@ -75,51 +48,18 @@ namespace ControlePTZ.Testes
             }
         }
 
-        [Fact]
-        public void Numero_sem_posicao_continua_gravando_no_primeiro_toque()
-        {
-            using (Aplicativo a = ComDuasCenas())
-            {
-                a.Toque(Tecla.Dividir); a.Toque(Tecla.N4); a.Toque(Tecla.N7); a.Esperar(200); // errou a tecla e acertou em seguida
-                Assert.Contains("Gravado no 7", a.Mensagem);
-                a.Toque(Tecla.Dividir); a.Toque(Tecla.N9); a.Esperar(200);
-                Assert.Contains("Gravado no 9", a.Mensagem);
-            }
-        }
-
-        [Fact]
-        public void Outra_tecla_no_meio_cancela_a_que_estava_segurada()
-        {
-            using (Aplicativo a = ComDuasCenas())
-            {
-                a.Toque(Tecla.Dividir);
-                a.Pedidos.Clear();
-                a.Desce(Tecla.N4); a.Esperar(300);
-                a.Desce(Tecla.Esquerda); a.Esperar(1500);
-                a.Sobe(Tecla.Esquerda); a.Sobe(Tecla.N4); a.Esperar(300);
-                Assert.DoesNotContain(a.Pedidos, p => p.Tipo == "ler");
-                Assert.Null(a.Tela().Enchendo);
-            }
-        }
-
         // ---------- Enter ----------
 
         [Fact]
-        public void Esbarrar_no_Enter_nao_tira_a_camera_do_lugar()
+        public void Um_toque_no_Enter_leva_ao_centro()
         {
             using (var a = new Aplicativo())
             {
-                int onde = Mire(a, Tecla.Direita, 900);
+                Assert.NotEqual(0, Mire(a, Tecla.Direita, 900));
                 a.Pedidos.Clear();
-                a.Toque(Tecla.Enter, 400); a.Esperar(1000);
-                Assert.Equal("Para ir ao centro, segure a tecla.", a.Mensagem);
-                Assert.Empty(a.Pedidos);
-                Assert.Equal(onde, a.Pan);
-
-                a.Desce(Tecla.Enter); a.Esperar(400);
-                Assert.Equal("Segure para ir ao centro…", a.Mensagem);
-                Assert.Equal("Enter", a.Tela().Enchendo);
-                a.Esperar(600); a.Sobe(Tecla.Enter); a.Esperar(5000);
+                a.Toque(Tecla.Enter);
+                Assert.Equal("Indo para o centro…", a.Mensagem);
+                a.Esperar(5000);
                 Assert.Equal(0, a.Pan);
                 Assert.Equal("No centro", a.Mensagem);
                 Assert.Single(a.Pedidos, p => p.Tipo == "centro");
@@ -197,16 +137,16 @@ namespace ControlePTZ.Testes
         // ---------- a tecla do destino ----------
 
         [Theory]
-        [InlineData(Tecla.N1, 80, "N1")]
-        [InlineData(Tecla.Virgula, 80, "Virgula")]
-        [InlineData(Tecla.Enter, 900, "Enter")]
-        public void A_tecla_do_destino_acende_na_hora_e_apaga_quando_a_camera_chega(Tecla tecla, long ms, string nome)
+        [InlineData(Tecla.N1, "N1")]
+        [InlineData(Tecla.Virgula, "Virgula")]
+        [InlineData(Tecla.Enter, "Enter")]
+        public void A_tecla_do_destino_acende_na_hora_e_apaga_quando_a_camera_chega(Tecla tecla, string nome)
         {
             using (Aplicativo a = ComDuasCenas())
             {
                 a.Toque(Tecla.N1); a.Esperar(5000); a.Toque(Tecla.N4); a.Esperar(5000);
                 Assert.Null(a.Tela().Destino);
-                a.Toque(tecla, ms);
+                a.Toque(tecla);
                 Assert.Equal(nome, a.Tela().Destino);
                 Assert.True(a.Pan > 10, "ainda no caminho");
                 a.Esperar(6000);

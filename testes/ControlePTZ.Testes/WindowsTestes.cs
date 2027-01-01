@@ -1,5 +1,9 @@
 using System.Diagnostics;
 using System.Drawing;
+using System.IO;
+using System.Net.Sockets;
+using System.Net;
+using System.Threading;
 using System.Windows.Forms;
 using ControlePTZ.Nucleo;
 using ControlePTZ.Windows;
@@ -79,6 +83,34 @@ namespace ControlePTZ.Testes
                     janela.Encolher(false);
                     Assert.Equal(grande, janela.Bounds);
                 }
+            }
+        }
+
+        [Fact]
+        public void Quem_tinha_ligado_o_programa_ao_obs_abre_sem_que_ele_procure_o_obs()
+        {
+            using (var pasta = new PastaTemporaria())
+            {
+                Directory.CreateDirectory(pasta.Caminho);
+                var obs = new TcpListener(IPAddress.Loopback, 0);
+                obs.Start();
+                try
+                {
+                    File.WriteAllText(pasta.De("config.json"), "{\"Camera\":\"simulada\",\"Obs\":{\"Senha\":\"\",\"Porta\":" + ((IPEndPoint)obs.LocalEndpoint).Port
+                        + ",\"Segura\":true,\"Fonte\":null,\"Folga\":1}}");
+                    EstadoPainel tela = null;
+                    using (var regente = new Regente(pasta.Caminho, new Registro(pasta.Caminho)))
+                    {
+                        regente.Mudou += (estado, json) => tela = estado;
+                        regente.Comecar();
+                        Stopwatch relogio = Stopwatch.StartNew();
+                        while (relogio.ElapsedMilliseconds < 8000 && tela?.Camera?.Conectada != true) Thread.Sleep(20);
+                        Assert.True(tela?.Camera?.Conectada, "a câmera não abriu");
+                        Thread.Sleep(500);
+                        Assert.False(obs.Pending(), "o programa ainda procurou o OBS");
+                    }
+                }
+                finally { obs.Stop(); }
             }
         }
 

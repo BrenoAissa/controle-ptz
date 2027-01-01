@@ -15,14 +15,12 @@ namespace ControlePTZ.Testes
         public readonly Tomadas Tomadas;
         public readonly List<Pedido> Pedidos = new List<Pedido>();
         public Central Central { get; private set; }
-        public readonly ObsDeMentira Obs;
         public Action CadaPasso;
         private MotorCamera _motor;
         private readonly bool _pastaPropria;
 
-        public Aplicativo(PastaTemporaria pasta = null, Action<Recursos> muda = null, string chave = "usb-1111-2222", bool ligada = true, Func<ICamera, Func<long>, ICamera> monta = null, ObsDeMentira obs = null)
+        public Aplicativo(PastaTemporaria pasta = null, Action<Recursos> muda = null, string chave = "usb-1111-2222", bool ligada = true, Func<ICamera, Func<long>, ICamera> monta = null)
         {
-            Obs = obs;
             _pastaPropria = pasta == null;
             Pasta = pasta ?? new PastaTemporaria();
             Tomadas = new Tomadas(() => Agora);
@@ -34,8 +32,7 @@ namespace ControlePTZ.Testes
         {
             var eventos = new Queue<Evento>();
             _motor = new MotorCamera(Tomadas, eventos.Enqueue);
-            Central = new Central(p => { Pedidos.Add(p); _motor.Receber(p, Agora); }, new Armazem(Pasta.Caminho), () => Agora, Obs);
-            if (Obs != null) { Obs.Central = Central; Obs.Agora = () => Agora; }
+            Central = new Central(p => { Pedidos.Add(p); _motor.Receber(p, Agora); }, new Armazem(Pasta.Caminho), () => Agora);
             _eventos = eventos;
             Central.Comecar();
             Esperar(500);
@@ -58,7 +55,6 @@ namespace ControlePTZ.Testes
                 Agora += 10;
                 _motor.Tick(Agora);
                 while (_eventos.Count > 0) Central.Receber(_eventos.Dequeue());
-                Obs?.Passo();
                 if (Agora % 50 == 0) Central.Tick();
                 CadaPasso?.Invoke();
             }
@@ -67,8 +63,7 @@ namespace ControlePTZ.Testes
         public void Desce(Tecla t) => Central.Tecla(t, true);
         public void Sobe(Tecla t) => Central.Tecla(t, false);
         public void Toque(Tecla t, long ms = 80) { Desce(t); Esperar(ms); Sobe(t); }
-        /// <summary>Segura o número, que é como se grava também por cima de uma cena pronta.</summary>
-        public void Grave(int n) { Toque(Tecla.Dividir); Toque(Tecla.N0 + n, 900); Esperar(200); }
+        public void Grave(int n) { Toque(Tecla.Dividir); Toque(Tecla.N0 + n); Esperar(200); }
         public void Tela(string a, Action<AcaoPainel> muda = null) { var x = new AcaoPainel { A = a }; muda?.Invoke(x); Central.Acao(x); }
         public Gravadora Camera => Tomadas.Aparelhos[0].Aberta;
         public int Pan => Camera.Ler(Eixo.Pan).Value;
@@ -401,7 +396,7 @@ namespace ControlePTZ.Testes
             {
                 a.Toque(Tecla.Direita, 1000); a.Esperar(1000);
                 int longe = a.Pan;
-                a.Toque(Tecla.Enter, 900); a.Esperar(4000);
+                a.Toque(Tecla.Enter); a.Esperar(4000);
                 Assert.Equal(0, a.Pan);
                 Assert.Equal("No centro", a.Mensagem);
                 a.Toque(Tecla.Virgula); a.Esperar(4000);
