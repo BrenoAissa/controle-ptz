@@ -51,7 +51,7 @@ namespace ControlePTZ.Windows
             _registro = registro;
             _pastaLocal = pastaLocal;
 
-            Text = "Controle PTZ";
+            Text = "Controle PTZ " + Regente.Versao;
             AutoScaleMode = AutoScaleMode.None;
             KeyPreview = false;
             using (Stream icone = Recurso("icone.ico")) Icon = new Icon(icone);

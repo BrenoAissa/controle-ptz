@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using ControlePTZ.Nucleo;
 using ControlePTZ.Windows;
 using Xunit;
 
@@ -33,6 +34,18 @@ namespace ControlePTZ.Testes
         {
             Assert.Equal(0xF3, new Tema(true, Azul).Fundo.R);
             Assert.Equal(0x20, new Tema(false, Azul).Fundo.R);
+        }
+
+        [Fact]
+        public void Barra_de_titulo_mostra_a_versao()
+        {
+            using (var pasta = new PastaTemporaria())
+            {
+                var registro = new Registro(pasta.Caminho);
+                var regente = new Regente(pasta.Caminho, registro); // sem Comecar: nenhum processo nem thread para encerrar
+                using (var janela = new Janela(regente, null, new Armazem(pasta.Caminho), registro, pasta.Caminho))
+                    Assert.Equal("Controle PTZ " + typeof(Janela).Assembly.GetName().Version.ToString(3), janela.Text);
+            }
         }
 
         [Fact]

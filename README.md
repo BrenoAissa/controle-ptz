@@ -16,7 +16,7 @@ O botão "Testar…" mexe em cada função e mostra o que a câmera obedeceu.
 
 ## Baixar e abrir
 
-Baixe o `ControlePTZ.exe` na [página de versões](https://github.com/BrenoAissa/controle-ptz/releases/latest) e abra com dois cliques. Não há instalação. É preciso ter o Windows 11 de 64 bits.
+Baixe o `ControlePTZ.exe` na [página de versões](https://github.com/BrenoAissa/controle-ptz/releases/latest) e abra com dois cliques. Não há instalação. É preciso ter o Windows 11 de 64 bits. Para atualizar, feche o programa e troque o arquivo pelo novo: as cenas continuam guardadas. A versão aparece ao lado do nome, na barra da janela.
 
 O arquivo não tem assinatura digital, então o Windows pode mostrar o aviso azul do SmartScreen. Clique em "Mais informações" e depois em "Executar assim mesmo". Se o [Controle Inteligente de Aplicativos](https://support.microsoft.com/en-us/topic/what-is-smart-app-control-285ea03d-fa88-4d56-882e-6698afdb7003) estiver ligado, ele pode bloquear o programa sem dar essa opção.
 
