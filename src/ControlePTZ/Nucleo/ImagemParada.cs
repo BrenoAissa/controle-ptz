@@ -10,10 +10,12 @@ namespace ControlePTZ.Nucleo
     {
         /// <summary>O OBS responde em poucos milésimos. Se ele demorar mais do que isto, a câmera vai sem ele.</summary>
         private const int EsperaDoObs = 400;
+        /// <summary>A transição dele já começou: aí vale esperar acabar.</summary>
+        private const int EsperaDaTransicao = 5000;
         /// <summary>A ordem foi dada e a câmera nem saiu do lugar: não há o que esconder.</summary>
         private const int SemPartida = 1200;
         /// <summary>O máximo com a imagem parada, somando as trocas de ideia no caminho.</summary>
-        private const int Limite = 6000;
+        public const int LimiteParada = 6000;
 
         private readonly Action _segurar, _soltar;
         private readonly Action<string> _voltou;
@@ -32,6 +34,8 @@ namespace ControlePTZ.Nucleo
         }
 
         public bool Ativa => _presa || _partida != null;
+        /// <summary>O máximo escondendo a câmera. Com outra cena no ar, dá para esperar mais do que com a imagem parada.</summary>
+        public int Limite { get; set; } = LimiteParada;
 
         /// <param name="partida">Move a câmera. Recebe se a imagem está mesmo parada.</param>
         public void Partir(string destino, Action<bool> partida, long agora)
@@ -46,9 +50,11 @@ namespace ControlePTZ.Nucleo
             _segurar();
         }
 
-        public void Segurou(bool certo, long agora)
+        public void Segurou(RespostaObs resposta, long agora)
         {
             if (_partida == null) return;
+            if (resposta == RespostaObs.Esperando) { _respostaAte = agora + EsperaDaTransicao; return; }
+            bool certo = resposta == RespostaObs.Sim;
             if (certo) _limiteEm = agora + Limite;
             Comecar(certo, agora);
         }

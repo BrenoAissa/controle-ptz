@@ -1,5 +1,6 @@
 using System;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
@@ -272,6 +273,13 @@ namespace ControlePTZ.Windows
             if (json != null) _tela.CoreWebView2.PostWebMessageAsJson(json);
         }
 
+        /// <summary>As fotos viajam fora do estado, que é mandado muitas vezes por segundo.</summary>
+        private void MandarFoto(string qual)
+        {
+            byte[] foto = _armazem.LerFoto(qual);
+            if (foto != null) _tela.CoreWebView2.PostWebMessageAsJson(Json.Escrever(new { Foto = qual, Dados = "data:image/jpeg;base64," + Convert.ToBase64String(foto) }));
+        }
+
         private void AoTocar(string mensagem)
         {
             AcaoPainel acao = Json.Ler<AcaoPainel>(mensagem);
@@ -288,6 +296,11 @@ namespace ControlePTZ.Windows
                     break;
                 case "digitando":
                     if (_gancho != null) _gancho.Digitando = acao.D;
+                    break;
+                case "foto": MandarFoto(acao.V); break;
+                case "baixar":
+                    try { Process.Start(new ProcessStartInfo(VersaoNova.Pagina) { UseShellExecute = true })?.Dispose(); }
+                    catch (Win32Exception e) { _registro.Escrever("Não abri o navegador: " + e.Message); }
                     break;
                 case "copiar":
                     try { Clipboard.SetDataObject(acao.V ?? "", true, 10, 100); }

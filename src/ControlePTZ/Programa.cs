@@ -51,7 +51,7 @@ namespace ControlePTZ
                 AppDomain.CurrentDomain.UnhandledException += (s, e) => registro.Escrever("Erro grave: " + e.ExceptionObject);
                 Application.EnableVisualStyles();
 
-                using (var regente = new Regente(dados, registro))
+                using (var regente = new Regente(dados, registro, avisaVersao: outra == null))
                 using (GanchoTeclado gancho = argumentos.Contains("--sem-teclado") ? null : new GanchoTeclado(regente.Postar, registro.Escrever))
                 using (var janela = new Janela(regente, gancho, new Armazem(dados), registro, local))
                 {

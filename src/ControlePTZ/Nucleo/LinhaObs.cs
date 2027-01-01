@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net.WebSockets;
@@ -18,9 +19,14 @@ namespace ControlePTZ.Nucleo
     internal sealed class LinhaObs : IDisposable
     {
         private const int Saudacao = 0, Identificar = 1, Identificado = 2, Aviso = 5, Pedido = 6, Resposta = 7;
-        private const int AvisosDeEntradas = 1 << 3;
+        /// <summary>Coleção de cenas, cenas, entradas, transições e o que há dentro das cenas.</summary>
+        private const int Avisos = 1 << 1 | 1 << 2 | 1 << 3 | 1 << 4 | 1 << 7;
         private const int EsperaLigar = 3000, EsperaResposta = 1500, EsperaFechar = 300;
-        private static readonly string[] MudamALista = { "InputCreated", "InputRemoved", "InputNameChanged", "InputSettingsChanged" };
+        private static readonly string[] MudamALista =
+        {
+            "InputCreated", "InputRemoved", "InputNameChanged", "InputSettingsChanged", "SceneCreated", "SceneRemoved", "SceneNameChanged",
+            "SceneListChanged", "CurrentSceneCollectionChanged", "SceneItemCreated", "SceneItemRemoved", "SceneItemEnableStateChanged"
+        };
 
         public sealed class Fechou : Exception
         {
@@ -33,6 +39,12 @@ namespace ControlePTZ.Nucleo
         private Task<Dictionary<string, object>> _lendo;
         private int _numero;
         private bool _mudaram;
+
+        /// <summary>A cena do ar, pela lista ou pelo último aviso.</summary>
+        public string NoAr { get; set; }
+        /// <summary>Há uma transição acontecendo no OBS, e quantas já acabaram desde que a conversa começou.</summary>
+        public bool EmTransicao { get; private set; }
+        public int Fins { get; private set; }
 
         private LinhaObs() { }
 
@@ -50,7 +62,7 @@ namespace ControlePTZ.Nucleo
             Esperar(_tomada.ConnectAsync(new Uri("ws://127.0.0.1:" + porta), CancellationToken.None), EsperaLigar, "ao abrir a ligação");
             _lendo = Ler();
             Dictionary<string, object> saudacao = Receber(Saudacao, EsperaLigar, "na saudação");
-            var eu = new Dictionary<string, object> { ["rpcVersion"] = 1, ["eventSubscriptions"] = AvisosDeEntradas };
+            var eu = new Dictionary<string, object> { ["rpcVersion"] = 1, ["eventSubscriptions"] = Avisos };
             if (saudacao.TryGetValue("authentication", out object a) && a is Dictionary<string, object> desafio)
                 eu["authentication"] = Hash(Hash(senha + desafio["salt"]) + desafio["challenge"]);
             Mandar(Identificar, eu);
@@ -69,12 +81,22 @@ namespace ControlePTZ.Nucleo
         }
 
         /// <summary>Lê o que o OBS mandou por conta própria. Se ele fechou, é aqui que se descobre.</summary>
-        public bool AsEntradasMudaram()
+        public bool MudouALista()
         {
             while (_lendo.IsCompleted) Anotar(Proxima(0, "em um aviso"));
             bool mudaram = _mudaram;
             _mudaram = false;
             return mudaram;
+        }
+
+        /// <summary>Espera acabar a transição seguinte às que já tinham acabado. Passado o limite, segue assim mesmo.</summary>
+        public void EsperarFim(int fins, int limite)
+        {
+            Stopwatch relogio = Stopwatch.StartNew();
+            while (Fins <= fins && relogio.ElapsedMilliseconds < limite)
+                try { Anotar(Proxima((int)Math.Max(1, limite - relogio.ElapsedMilliseconds), "na transição")); }
+                catch (TimeoutException) { break; }
+            EmTransicao = false;
         }
 
         public void Fechar()
@@ -105,7 +127,13 @@ namespace ControlePTZ.Nucleo
 
         private void Anotar(Dictionary<string, object> m)
         {
-            if (Convert.ToInt32(m["op"]) == Aviso && MudamALista.Contains(((Dictionary<string, object>)m["d"])["eventType"] as string)) _mudaram = true;
+            if (Convert.ToInt32(m["op"]) != Aviso) return;
+            var aviso = (Dictionary<string, object>)m["d"];
+            string qual = aviso["eventType"] as string;
+            if (MudamALista.Contains(qual)) _mudaram = true;
+            if (qual == "SceneTransitionStarted") EmTransicao = true;
+            if (qual == "SceneTransitionEnded") { EmTransicao = false; Fins++; }
+            if (qual == "CurrentProgramSceneChanged" && aviso["eventData"] is Dictionary<string, object> dados && dados.TryGetValue("sceneName", out object cena)) NoAr = cena as string;
         }
 
         private Dictionary<string, object> Proxima(int limite, string etapa)
