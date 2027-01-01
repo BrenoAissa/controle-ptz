@@ -96,6 +96,7 @@ namespace ControlePTZ.Motor
             Apontar(Eixo.Tilt, 0);
         }
 
+        public void PararLente() => Girar(Eixo.Zoom, 0);
         public void InsistirParada() { Girar(Eixo.Pan, 0); Girar(Eixo.Tilt, 0); }
         public bool Viva() => true;
         public string Detalhes() => "Câmera simulada: nenhum aparelho de verdade respondeu.\n";

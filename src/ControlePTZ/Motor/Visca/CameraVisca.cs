@@ -146,6 +146,7 @@ namespace ControlePTZ.Motor.Visca
         public bool OutroGiro() => false;
         public string Giro { get => ""; set { } }
 
+        public void PararLente() => Girar(Eixo.Zoom, 0);
         public void InsistirParada()
         {
             _pan = _tilt = 0;

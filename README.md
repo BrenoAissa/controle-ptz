@@ -48,7 +48,7 @@ Se as setas saírem ao contrário, como em uma câmera presa de cabeça para bai
 
 O programa guarda como cada câmera anda, para a seta responder no primeiro toque. Se um dia o movimento ficar aos trancos, clique no nome da câmera e escolha ela de novo na lista, que ele descobre outra vez.
 
-Há câmera que aceita o comando comum de girar e não sai do lugar. Nela, o teste experimenta os outros comandos e fica com o que fizer a câmera girar, ou dar zoom, sem parar. Sem o teste, o programa experimenta um por vez quando uma seta ou o zoom fica apertado por mais de 0,7 segundo, e a câmera dá uma parada curta a cada tentativa. Por isso vale fazer o teste antes, fora do ar.
+Há câmera que aceita o comando comum de girar e não sai do lugar. Nela, o teste experimenta os outros comandos e fica com o que fizer a câmera girar, ou dar zoom, sem parar. Sem o teste, o programa experimenta um por vez quando uma seta ou o zoom fica apertado por mais de 0,7 segundo, e a câmera dá uma parada curta a cada tentativa. Por isso vale fazer o teste antes, fora do ar. Se um comando fizer a câmera girar e ela ignorar a parada, o programa manda a parada por todos os comandos que conhece e descarta aquele.
 
 ## Troca de cena com a imagem parada
 

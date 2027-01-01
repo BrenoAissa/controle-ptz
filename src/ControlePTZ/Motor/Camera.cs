@@ -80,6 +80,8 @@ namespace ControlePTZ.Motor
         void Centro();
         /// <summary>Chamado quando a posição continua mudando depois da parada.</summary>
         void InsistirParada();
+        /// <summary>O mesmo para a lente.</summary>
+        void PararLente();
         /// <summary>Falso quando a câmera foi desconectada.</summary>
         bool Viva();
         /// <summary>Tudo o que ela informou sobre si, para o relatório de teste.</summary>

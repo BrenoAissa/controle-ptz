@@ -248,6 +248,155 @@ namespace ControlePTZ.Testes
             Assert.True(b.Motor.PorPosicao);
         }
 
+        /// <summary>
+        /// Um dos outros comandos a faz girar, e a parada dele é ignorada. Girando, ela também não olha ordem de posição: só sossega com a
+        /// parada de todos os jeitos. Uma Logitech PTZ Pro 2 ignora assim a parada de um dos comandos.
+        /// </summary>
+        private sealed class Desgovernada : Gravadora
+        {
+            private int _comando = -1, _lente = -1, _velocidade;
+            private Eixo _eixo;
+            private long _comecaEm;
+            private bool _solta, _lenteSolta;
+            public int Ruim = -2, LenteRuim = -2;
+            /// <summary>Quanto ela demora para começar a girar, em milésimos.</summary>
+            public int Demora;
+
+            public Desgovernada(ICamera dentro, Func<long> agora) : base(dentro, agora) { }
+
+            private void Passo()
+            {
+                if (_velocidade == 0 || Agora() < _comecaEm) return;
+                Dentro.Girar(_eixo, _velocidade);
+                _velocidade = 0;
+                _solta = true;
+            }
+
+            public override void Girar(Eixo eixo, int velocidade)
+            {
+                Passo();
+                Comandos.Add(new Comando { Hora = Agora(), Tipo = "girar", Eixo = eixo, Valor = velocidade });
+                if (velocidade == 0) return;
+                if (eixo == Eixo.Zoom)
+                {
+                    if (_lente != LenteRuim) return;
+                    _lenteSolta = true;
+                    Dentro.Girar(eixo, velocidade);
+                    return;
+                }
+                if (_comando != Ruim) return;
+                _eixo = eixo;
+                _velocidade = velocidade;
+                _comecaEm = Agora() + Demora;
+                Passo();
+            }
+
+            public override void Apontar(Eixo eixo, int valor)
+            {
+                Passo();
+                if (!(eixo == Eixo.Zoom ? _lenteSolta : _solta)) { base.Apontar(eixo, valor); return; }
+                Comandos.Add(new Comando { Hora = Agora(), Tipo = "apontar", Eixo = eixo, Valor = valor });
+            }
+
+            public override int? Ler(Eixo eixo) { Passo(); return base.Ler(eixo); }
+            public override void InsistirParada() { _velocidade = 0; _solta = false; Dentro.Girar(Eixo.Pan, 0); Dentro.Girar(Eixo.Tilt, 0); }
+            public override void PararLente() { _lenteSolta = false; Dentro.Girar(Eixo.Zoom, 0); }
+            public override bool OutroGiro() { if (++_comando < 5) return true; _comando = -1; return false; }
+            public override string Giro { get => _comando < 0 ? "" : "comando " + _comando; set => _comando = -1; }
+            public override bool OutroZoom() { if (++_lente < 4) return true; _lente = -1; return false; }
+            public override string GiroDoZoom { get => _lente < 0 ? "" : "comando " + _lente; set => _lente = -1; }
+        }
+
+        private static Bancada Solta(Action<Desgovernada> muda)
+        {
+            var b = new Bancada((dentro, agora) => { var c = new Desgovernada(dentro, agora); muda(c); return c; });
+            b.Motor.Preferir(porPosicao: true);
+            return b;
+        }
+
+        private static void Correr(Bancada b, double x, double zoom, long ms)
+        {
+            for (long fim = b.Agora + ms; b.Agora < fim;)
+            {
+                if ((x != 0 || zoom != 0) && b.Agora % 100 == 0) b.Motor.Mover(x, 0, zoom, b.Agora);
+                b.Agora += 10;
+                b.Motor.Tick(b.Agora);
+                Assert.InRange(b.Pan, -169, 169); // nunca vai parar no fim do curso
+            }
+        }
+
+        [Theory]
+        [InlineData(0, 0)]
+        [InlineData(2, 300)]
+        [InlineData(4, 0)]
+        [InlineData(4, 600)]
+        [InlineData(3, 900)]
+        public void Camera_que_gira_e_nao_obedece_a_nada_e_segurada_com_a_parada_de_todos_os_jeitos(int ruim, int demora)
+        {
+            Bancada b = Solta(c => { c.Ruim = ruim; c.Demora = demora; });
+            for (int i = 0; i < 10; i++)
+            {
+                Correr(b, i % 2 == 0 ? 0.35 : -0.35, 0, 2500);
+                b.Soltar(); Correr(b, 0, 0, 1300);
+                int parada = b.Pan;
+                Correr(b, 0, 0, 1500);
+                Assert.Equal(parada, b.Pan);
+            }
+            Assert.Equal(Movimentador.Nenhum, b.Motor.GiroQueAnda);
+            Assert.True(b.Motor.PorPosicao);
+
+            b.Motor.Ir(new Posicao { Pan = 0, Tilt = 0 }, b.Agora); Correr(b, 0, 0, 5000);
+            Assert.True(b.Motor.ChegouCerto);
+            Assert.Equal(0, b.Pan);
+        }
+
+        [Theory]
+        [InlineData(50)]
+        [InlineData(250)]
+        [InlineData(450)]
+        public void Soltar_no_meio_da_experiencia_tambem_segura_a_camera_que_demora_a_girar(int demora)
+        {
+            for (int solta = 750; solta <= 1350; solta += 150)
+            {
+                Bancada b = Solta(c => { c.Ruim = 0; c.Demora = demora; });
+                Correr(b, 0.35, 0, solta);
+                b.Soltar(); Correr(b, 0, 0, 2500);
+                int parada = b.Pan;
+                Correr(b, 0, 0, 1500);
+                Assert.Equal(parada, b.Pan);
+            }
+        }
+
+        [Fact]
+        public void Apertar_uma_cena_no_meio_da_experiencia_segura_a_camera_e_leva_ate_ela()
+        {
+            Bancada b = Solta(c => c.Ruim = 0);
+            Correr(b, 0.35, 0, 850);
+            Assert.NotEmpty(b.Camera.Giros(Eixo.Pan)); // já está experimentando
+            b.Motor.Ir(new Posicao { Pan = -20, Tilt = 10 }, b.Agora); Correr(b, 0, 0, 5000);
+            Assert.False(b.Motor.Viajando);
+            Assert.True(b.Motor.ChegouCerto);
+            Assert.Equal(new[] { -20, 10 }, new[] { b.Pan, b.Tilt });
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(3)]
+        public void Lente_que_nao_obedece_a_nada_e_segurada_com_a_parada_de_todos_os_jeitos(int qual)
+        {
+            Bancada b = Solta(c => c.LenteRuim = qual);
+            for (int i = 0; i < 14; i++)
+            {
+                Correr(b, 0, i % 2 == 0 ? 0.5 : -0.5, 2200);
+                b.Soltar(); Correr(b, 0, 0, 1300);
+                int parada = b.Zoom;
+                Correr(b, 0, 0, 1000);
+                Assert.InRange(b.Zoom, parada * 0.99, parada * 1.01);
+                Assert.InRange(b.Zoom, 100, 1500);
+            }
+            Assert.Equal(Movimentador.Nenhum, b.Motor.ZoomQueAnda);
+        }
+
         [Fact]
         public void O_que_foi_descoberto_vale_desde_o_primeiro_toque_de_outro_dia()
         {

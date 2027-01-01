@@ -160,9 +160,12 @@ namespace ControlePTZ.Motor.Usb
             Exigir(primeiroErro, "mover");
         }
 
+        public void PararLente() { foreach (Modo modo in DaLente) Mandar(modo, ZoomRelativo, 0); }
+
         public void InsistirParada()
         {
             _paradaReforcada = true;
+            _pan = _tilt = 0;
             if (_velPan != null) PararDeTodosOsJeitos(PanRelativo);
             if (_velTilt != null) PararDeTodosOsJeitos(TiltRelativo);
         }
@@ -170,6 +173,7 @@ namespace ControlePTZ.Motor.Usb
         public bool OutroGiro()
         {
             _pan = _tilt = 0;
+            _paradaReforcada = false; // cada comando é julgado pela própria parada
             while (++_outro < Outros.Length)
             {
                 if (Outros[_outro].Equals(_modo) || Mandar(Outros[_outro], _velPan != null ? PanRelativo : TiltRelativo, 0) < 0) continue;

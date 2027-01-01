@@ -306,6 +306,49 @@ namespace ControlePTZ.Testes
         }
 
         [Fact]
+        public void Cada_comando_novo_e_julgado_pela_propria_parada()
+        {
+            DriverImitado driver = DriverImitado.Ptz();
+            driver.QueParam = new[] { 0x12 };
+            var camera = new CameraUsb(driver);
+            camera.InsistirParada();
+            do Assert.True(camera.OutroGiro()); while (!camera.Giro.EndsWith(" 0x10"));
+            camera.Girar(Eixo.Pan, 5);
+            camera.Girar(Eixo.Pan, 0);
+            Assert.Equal(5, driver.Andando[Pan]); // a parada dele não serve, e é isso que se quer descobrir
+            camera.InsistirParada();
+            Assert.Empty(driver.Andando);
+        }
+
+        [Fact]
+        public void Insistir_na_parada_segura_tambem_quem_anda_com_os_dois_eixos_juntos()
+        {
+            DriverImitado driver = DriverImitado.Ptz();
+            driver.IgnoraUmEixoSozinho = true;
+            driver.AceitasJunto = new[] { 0x10 };
+            var camera = new CameraUsb(driver);
+            Assert.True(camera.OutroGiro());
+            camera.Girar(Eixo.Pan, 5);
+            camera.Girar(Eixo.Tilt, 3);
+            camera.InsistirParada();
+            Assert.Empty(driver.Andando);
+        }
+
+        [Fact]
+        public void A_lente_que_ignora_a_parada_para_quando_ela_vai_de_todos_os_jeitos()
+        {
+            DriverImitado driver = DriverImitado.Ptz();
+            driver.Camera[13] = new DriverImitado.Controle { Min = 1, Max = 7 };
+            var camera = new CameraUsb(driver);
+            do Assert.True(camera.OutroZoom()); while (!camera.GiroDoZoom.EndsWith(" 0x2"));
+            camera.Girar(Eixo.Zoom, 4);
+            camera.Girar(Eixo.Zoom, 0);
+            Assert.Equal(4, driver.Andando[13]);
+            camera.PararLente();
+            Assert.Empty(driver.Andando);
+        }
+
+        [Fact]
         public void O_relatorio_conta_quanto_a_camera_demora_para_aceitar_cada_posicao()
         {
             var camera = new CameraUsb(DriverImitado.Ptz());

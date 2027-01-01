@@ -18,6 +18,7 @@ O programa mandava uma posição nova a cada 60 ms. A câmera só começa a segu
 Por isso, na 1.2.0:
 
 - Com a tecla segurada por mais de 0,7 segundo, o programa experimenta um comando de girar por vez. Só fica com ele se a câmera passar do último destino pedido e depois parar quando mandam. O mesmo vale para o zoom.
+- Se ela girar e ignorar a parada, a parada vai por todos os comandos conhecidos até a posição sossegar, e aquele comando é descartado. Na 1.2.0 isso falhava quando a câmera também ignorava as ordens de posição, e ela ia até o fim do curso. A 1.2.1 corrige.
 - Se nenhum servir, as setas andam em passos curtos, e cada ordem espera a anterior acabar. Em uma câmera simulada com esses tempos, o balanço em volta de um giro uniforme caiu de 1 grau para menos de 0,35 na velocidade normal. Ela também fica mais lenta: de uns 21 para uns 12 graus por segundo.
 
 ## Ponto a ponto

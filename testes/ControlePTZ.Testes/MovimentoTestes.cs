@@ -45,6 +45,7 @@ namespace ControlePTZ.Testes
         public void Funcao(Funcao funcao, bool ligar) => Dentro.Funcao(funcao, ligar);
         public void Memoria(bool gravar, int numero) => Dentro.Memoria(gravar, numero);
         public void Centro() => Dentro.Centro();
+        public virtual void PararLente() => Dentro.PararLente();
         public virtual void InsistirParada()
         {
             Comandos.Add(new Comando { Hora = Agora(), Tipo = "insistir" });
