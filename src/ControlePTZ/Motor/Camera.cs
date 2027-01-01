@@ -61,10 +61,15 @@ namespace ControlePTZ.Motor
         void Apontar(Eixo eixo, int valor);
         int? Ler(Eixo eixo);
         /// <summary>
-        /// Chamado quando a câmera aceita a ordem e não sai do lugar: passa a usar outro comando para a mesma coisa.
+        /// Chamado quando a câmera aceita a ordem de girar e não sai do lugar: passa a usar outro comando para a mesma coisa.
         /// Falso quando não há mais nenhum; aí volta ao primeiro.
         /// </summary>
-        bool OutroJeito(bool porPosicao);
+        bool OutroGiro();
+        /// <summary>O comando de girar escolhido por <see cref="OutroGiro"/>, para voltar a ele em outro dia. Vazio é o primeiro.</summary>
+        string Giro { get; set; }
+        /// <summary>O mesmo para a lente, quando o zoom com a tecla segurada pode andar sem parar.</summary>
+        bool OutroZoom();
+        string GiroDoZoom { get; set; }
         void FocoAutomatico(bool ligado);
         bool? LerFocoAutomatico();
         void Ajustar(Ajuste ajuste, int valor);

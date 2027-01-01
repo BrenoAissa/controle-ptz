@@ -50,6 +50,8 @@ namespace ControlePTZ.Nucleo
         public Dictionary<string, string> Trocados { get; set; } = new Dictionary<string, string>();
         /// <summary>Modelos que aceitam o comando de girar e não saem do lugar: neles a seta já começa por posição.</summary>
         public List<string> PorPosicao { get; set; } = new List<string>();
+        /// <summary>Modelo da câmera → o comando que a faz girar, e dar zoom, sem parar a cada passo.</summary>
+        public Dictionary<string, JeitoDaCamera> Jeitos { get; set; } = new Dictionary<string, JeitoDaCamera>();
         public ConfigObs Obs { get; set; }
     }
 

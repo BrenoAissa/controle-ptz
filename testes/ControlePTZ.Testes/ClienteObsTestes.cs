@@ -80,7 +80,9 @@ namespace ControlePTZ.Testes
             Senha = senha;
             Entrada("Câmera PTZ", @"UVC Camera:\\?\usb#22vid_1111&pid_2222&mi_00#227&1a2b3c&0&0000#22{65e8773d-8f56-11d0-a3b9-00a0c9223196}\global");
             _escuta = new TcpListener(IPAddress.Loopback, Porta);
-            _escuta.Start();
+            for (Stopwatch t = Stopwatch.StartNew(); ;)
+                try { _escuta.Start(); break; }
+                catch (SocketException) when (porta != null && t.ElapsedMilliseconds < 3000) { Thread.Sleep(20); } // o Windows ainda está soltando a porta
             new Thread(Aceitar) { IsBackground = true }.Start();
         }
 

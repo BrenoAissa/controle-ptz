@@ -22,6 +22,12 @@ namespace ControlePTZ.Testes
         /// <summary>Bandeiras aceitas no comando de velocidade e as que realmente param o motor.</summary>
         public int[] Aceitas = { 0x12, 0x10, 0x0, 0x2 }, QueParam = { 0x12, 0x10, 0x0 };
         public int[] AceitasNoCaminhoDireto = new int[0];
+        /// <summary>Bandeiras aceitas no pedido que leva pan e tilt juntos (controle 17). Nulo: o driver não tem esse controle.</summary>
+        public int[] AceitasJunto;
+        /// <summary>Com um eixo por pedido, responde que aceitou e não faz nada.</summary>
+        public bool IgnoraUmEixoSozinho;
+        /// <summary>Única bandeira que move a câmera; as outras são aceitas e ignoradas.</summary>
+        public int? SoAndaCom;
         public readonly Dictionary<int, int> Andando = new Dictionary<int, int>();
         public int Recusas;
         public bool Desligada;
@@ -54,11 +60,20 @@ namespace ControlePTZ.Testes
             return 0;
         }
 
-        public int DefinirDireto(int id, int valor, int bandeiras) => Velocidade(id, valor, bandeiras, AceitasNoCaminhoDireto);
+        public int DefinirDireto(int id, int valor, int bandeiras, int segundo)
+        {
+            if (id != 17) return Velocidade(id, valor, bandeiras, AceitasNoCaminhoDireto);
+            if (Desligada || AceitasJunto == null) return NaoExiste;
+            if (!AceitasJunto.Contains(bandeiras)) return Recusado;
+            foreach (KeyValuePair<int, int> eixo in new Dictionary<int, int> { [10] = valor, [11] = segundo })
+                if (eixo.Value != 0) Andando[eixo.Key] = eixo.Value; else Andando.Remove(eixo.Key);
+            return 0;
+        }
 
         private int Velocidade(int id, int valor, int bandeiras, int[] aceitas)
         {
             if (!aceitas.Contains(bandeiras)) { Recusas++; return Recusado; }
+            if (IgnoraUmEixoSozinho || (SoAndaCom != null && SoAndaCom != bandeiras)) return 0;
             if (valor != 0) Andando[id] = valor;
             else if (QueParam.Contains(bandeiras)) Andando.Remove(id);
             return 0;
@@ -159,6 +174,144 @@ namespace ControlePTZ.Testes
             camera.Girar(Eixo.Tilt, 5);
             camera.Girar(Eixo.Tilt, 0);
             Assert.Empty(driver.Andando);
+        }
+
+        [Fact]
+        public void Camera_que_ignora_um_eixo_sozinho_anda_com_os_dois_no_mesmo_pedido()
+        {
+            DriverImitado driver = DriverImitado.Ptz();
+            driver.IgnoraUmEixoSozinho = true;
+            driver.AceitasJunto = new[] { 0x10 };
+            var camera = new CameraUsb(driver);
+            camera.Girar(Eixo.Pan, 5);
+            Assert.Empty(driver.Andando);
+
+            Assert.True(camera.OutroGiro());
+            camera.Girar(Eixo.Pan, 5);
+            camera.Girar(Eixo.Tilt, -3);
+            Assert.Equal(new[] { 5, -3 }, new[] { driver.Andando[Pan], driver.Andando[Tilt] });
+            camera.Girar(Eixo.Pan, 0);
+            Assert.Equal(new[] { Tilt }, driver.Andando.Keys);
+            camera.Girar(Eixo.Tilt, 0);
+            Assert.Empty(driver.Andando);
+        }
+
+        [Theory]
+        [InlineData(0x10)]
+        [InlineData(0x0)]
+        [InlineData(0x2)]
+        public void Camera_que_aceita_tudo_e_so_anda_com_uma_bandeira_acaba_andando(int unica)
+        {
+            DriverImitado driver = DriverImitado.Ptz();
+            driver.SoAndaCom = unica;
+            var camera = new CameraUsb(driver);
+            camera.Girar(Eixo.Pan, 5);
+            while (driver.Andando.Count == 0)
+            {
+                Assert.True(camera.OutroGiro(), "acabaram os comandos e ela não andou");
+                camera.Girar(Eixo.Pan, 5);
+            }
+            Assert.Equal(5, driver.Andando[Pan]);
+        }
+
+        [Fact]
+        public void Depois_do_ultimo_comando_de_girar_volta_ao_primeiro()
+        {
+            DriverImitado driver = DriverImitado.Ptz();
+            driver.AceitasJunto = new[] { 0x10, 0x12 };
+            driver.SoAndaCom = 0x12; // o primeiro da lista
+            var camera = new CameraUsb(driver);
+            int outros = 0;
+            while (camera.OutroGiro()) Assert.True(++outros < 10, "não acaba nunca");
+            Assert.Equal(5, outros);
+            Assert.Equal("", camera.Giro);
+            camera.Girar(Eixo.Pan, 5);
+            Assert.Equal(5, driver.Andando[Pan]);
+        }
+
+        [Fact]
+        public void Driver_que_recusa_os_outros_comandos_nao_gasta_tempo_com_eles()
+        {
+            DriverImitado driver = DriverImitado.Ptz();
+            driver.Aceitas = new[] { 0x12 };
+            var camera = new CameraUsb(driver);
+            camera.Girar(Eixo.Pan, 5);
+            Assert.False(camera.OutroGiro());
+        }
+
+        [Fact]
+        public void Comando_de_girar_que_funcionou_volta_em_outro_dia()
+        {
+            DriverImitado driver = DriverImitado.Ptz();
+            driver.IgnoraUmEixoSozinho = true;
+            driver.AceitasJunto = new[] { 0x12 };
+            var ontem = new CameraUsb(driver);
+            Assert.Equal("", ontem.Giro);
+            Assert.True(ontem.OutroGiro());
+            Assert.NotEqual("", ontem.Giro);
+
+            var hoje = new CameraUsb(driver) { Giro = ontem.Giro };
+            hoje.Girar(Eixo.Pan, 5);
+            Assert.Equal(5, driver.Andando[Pan]);
+            Assert.Equal(ontem.Giro, hoje.Giro);
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("posicao")]
+        [InlineData("escrito errado")]
+        public void Comando_de_girar_desconhecido_vale_como_o_primeiro(string guardado)
+        {
+            DriverImitado driver = DriverImitado.Ptz();
+            var camera = new CameraUsb(driver) { Giro = guardado };
+            camera.Girar(Eixo.Pan, 5);
+            Assert.Equal(5, driver.Andando[Pan]);
+            Assert.Equal("", camera.Giro);
+        }
+
+        [Fact]
+        public void Zoom_por_velocidade_continua_no_proprio_comando_quando_os_eixos_vao_juntos()
+        {
+            DriverImitado driver = DriverImitado.Ptz();
+            driver.Camera.Remove(3);
+            driver.Camera[13] = new DriverImitado.Controle { Min = 1, Max = 7 };
+            driver.AceitasJunto = new[] { 0x12 };
+            var camera = new CameraUsb(driver);
+            Assert.True(camera.OutroGiro());
+            camera.Girar(Eixo.Zoom, 4);
+            Assert.Equal(4, driver.Andando[13]);
+            camera.Girar(Eixo.Zoom, 0);
+            Assert.Empty(driver.Andando);
+        }
+
+        [Fact]
+        public void A_lente_tem_os_proprios_comandos_e_o_que_funcionou_volta_em_outro_dia()
+        {
+            DriverImitado driver = DriverImitado.Ptz();
+            driver.Camera[13] = new DriverImitado.Controle { Min = 1, Max = 7 };
+            driver.SoAndaCom = 0x10;
+            var ontem = new CameraUsb(driver);
+            Assert.Equal("", ontem.GiroDoZoom);
+            int tentou = 0;
+            do { Assert.True(ontem.OutroZoom()); Assert.True(++tentou < 10); ontem.Girar(Eixo.Zoom, 4); } while (!driver.Andando.ContainsKey(13));
+            ontem.Girar(Eixo.Zoom, 0);
+            Assert.Empty(driver.Andando);
+
+            var hoje = new CameraUsb(driver) { GiroDoZoom = ontem.GiroDoZoom };
+            hoje.Girar(Eixo.Zoom, -7);
+            Assert.Equal(-7, driver.Andando[13]);
+            Assert.Contains(ontem.GiroDoZoom, hoje.Detalhes());
+            while (hoje.OutroZoom()) Assert.True(++tentou < 20, "não acaba nunca");
+            Assert.Equal("", hoje.GiroDoZoom);
+        }
+
+        [Fact]
+        public void O_relatorio_conta_quanto_a_camera_demora_para_aceitar_cada_posicao()
+        {
+            var camera = new CameraUsb(DriverImitado.Ptz());
+            Assert.DoesNotContain("Ordens de posição", camera.Detalhes());
+            camera.Apontar(Eixo.Pan, 10); camera.Apontar(Eixo.Pan, 12);
+            Assert.Contains("Ordens de posição: 2, em média", camera.Detalhes());
         }
 
         [Theory]

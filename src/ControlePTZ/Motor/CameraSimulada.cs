@@ -69,9 +69,12 @@ namespace ControlePTZ.Motor
             return (int)Math.Round(De(eixo).Onde);
         }
 
-        public bool OutroJeito(bool porPosicao) => false;
+        public bool OutroGiro() => false;
+        public string Giro { get => ""; set { } }
         public void FocoAutomatico(bool ligado) => _focoAutomatico = ligado;
         public bool? LerFocoAutomatico() => _focoAutomatico;
+        public bool OutroZoom() => false;
+        public string GiroDoZoom { get => ""; set { } }
         public void Ajustar(Ajuste ajuste, int valor) => _ajustes[ajuste] = Recursos.FaixaDe(ajuste).Ajustar(valor);
         public int? LerAjuste(Ajuste ajuste) => _ajustes.TryGetValue(ajuste, out int v) ? v : Recursos.FaixaDe(ajuste).Padrao;
         public void Funcao(Funcao funcao, bool ligar) { if (funcao == Motor.Funcao.Recalibrar) Centro(); }

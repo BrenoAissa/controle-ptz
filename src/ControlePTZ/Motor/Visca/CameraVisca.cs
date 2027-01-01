@@ -91,6 +91,8 @@ namespace ControlePTZ.Motor.Visca
             return r == null ? (bool?)null : r[0] == Liga;
         }
 
+        public bool OutroZoom() => false;
+        public string GiroDoZoom { get => ""; set { } }
         public void Ajustar(Ajuste ajuste, int valor)
         {
             switch (ajuste)
@@ -141,7 +143,8 @@ namespace ControlePTZ.Motor.Visca
             _linha.Mandar(0x81, 0x01, 0x06, 0x04, 0xFF);
         }
 
-        public bool OutroJeito(bool porPosicao) => false;
+        public bool OutroGiro() => false;
+        public string Giro { get => ""; set { } }
 
         public void InsistirParada()
         {

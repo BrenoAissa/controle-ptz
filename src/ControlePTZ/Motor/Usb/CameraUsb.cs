@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -14,8 +15,8 @@ namespace ControlePTZ.Motor.Usb
         int Faixa(bool imagem, int id, out int min, out int max, out int passo, out int padrao, out int capacidades);
         int Ler(bool imagem, int id, out int valor, out int bandeiras);
         int Definir(bool imagem, int id, int valor, int bandeiras);
-        /// <summary>Caminho alternativo para o comando de velocidade (IKsPropertySet).</summary>
-        int DefinirDireto(int id, int valor, int bandeiras);
+        /// <summary>Caminho alternativo para o comando de velocidade (IKsPropertySet). O segundo valor é o tilt, nos pedidos que levam os dois eixos.</summary>
+        int DefinirDireto(int id, int valor, int bandeiras, int segundo = 0);
     }
 
     public sealed class DispositivoVideo
@@ -45,13 +46,14 @@ namespace ControlePTZ.Motor.Usb
     public sealed class CameraUsb : ICamera
     {
         private const int Automatico = 0x1, Manual = 0x2, Relativo = 0x10;
-        private const int Foco = 6, PanRelativo = 10, TiltRelativo = 11, ZoomRelativo = 13;
+        private const int Foco = 6, PanRelativo = 10, TiltRelativo = 11, ZoomRelativo = 13, PanTiltRelativo = 17;
 
         private struct Modo
         {
-            public readonly bool Direto;
+            public readonly bool Direto, Junto;
             public readonly int Bandeiras;
-            public Modo(bool direto, int bandeiras) { Direto = direto; Bandeiras = bandeiras; }
+            public Modo(bool direto, int bandeiras, bool junto = false) { Direto = direto; Bandeiras = bandeiras; Junto = junto; }
+            public override string ToString() => (Junto ? "PanTilt junto" : Direto ? "IKsPropertySet" : "IAMCameraControl") + $" 0x{Bandeiras:X}";
         }
 
         /// <summary>
@@ -65,13 +67,35 @@ namespace ControlePTZ.Motor.Usb
             new Modo(false, Manual)
         };
 
+        /// <summary>
+        /// Para a câmera que aceita a ordem e fica parada. Desde o Windows 11 24H2 há as que ignoram um eixo sozinho,
+        /// então o pedido com os dois eixos vem antes.
+        /// </summary>
+        private static readonly Modo[] Outros =
+        {
+            new Modo(true, Relativo | Manual, junto: true), new Modo(true, Relativo, junto: true),
+            new Modo(false, Relativo), new Modo(false, 0), new Modo(false, Manual)
+        };
+
+        /// <summary>A lente tem controle próprio. Aqui entram todos, porque o programa começa indo por posição.</summary>
+        private static readonly Modo[] DaLente =
+        {
+            new Modo(false, Relativo | Manual), new Modo(false, Relativo), new Modo(true, Relativo), new Modo(false, 0), new Modo(false, Manual)
+        };
+
         private readonly IControlesUsb _driver;
         private readonly Faixa _velPan, _velTilt, _velZoom;
         /// <summary>O que esta câmera respondia ao conectar. Só a falta disso conta como sumiço.</summary>
         private readonly Func<bool>[] _pulsos;
         private Modo? _modo;
+        /// <summary>Qual dos <see cref="Outros"/> está em uso, ou -1.</summary>
+        private int _outro = -1, _lente = -1;
+        private int _pan, _tilt;
         private bool _paradaReforcada;
         private int _falhasSeguidas;
+        private readonly Stopwatch _relogio = new Stopwatch();
+        private double _tempoDasOrdens, _ordemMaisLonga;
+        private int _ordens;
 
         public CameraUsb(IControlesUsb driver)
         {
@@ -107,23 +131,30 @@ namespace ControlePTZ.Motor.Usb
 
         /// <summary>Como o comando de velocidade está sendo mandado, para o relatório de teste.</summary>
         public string ModoDeVelocidade => _modo == null ? "ainda não usado"
-            : (_modo.Value.Direto ? "IKsPropertySet" : "IAMCameraControl") + $" 0x{_modo.Value.Bandeiras:X}" + (_paradaReforcada ? ", parada reforçada" : "");
+            : _modo.Value + (_paradaReforcada ? ", parada reforçada" : "");
 
         public void Girar(Eixo eixo, int velocidade)
         {
             int id = eixo == Eixo.Pan ? PanRelativo : eixo == Eixo.Tilt ? TiltRelativo : ZoomRelativo;
-            if (velocidade == 0 && _paradaReforcada) { PararDeTodosOsJeitos(id); return; }
-
             Faixa faixa = eixo == Eixo.Pan ? _velPan : eixo == Eixo.Tilt ? _velTilt : _velZoom;
             int valor = velocidade == 0 || faixa == null ? 0
                 : Math.Sign(velocidade) * faixa.Ajustar(faixa.Min + Math.Abs(velocidade) - 1);
-            if (_modo != null && Mandar(_modo.Value, id, valor) >= 0) return;
+            if (id == PanRelativo) _pan = valor;
+            if (id == TiltRelativo) _tilt = valor;
+            if (id == ZoomRelativo && _lente >= 0) { Exigir(Mandar(DaLente[_lente], id, valor), "dar zoom"); return; }
+            if (velocidade == 0 && _paradaReforcada) { PararDeTodosOsJeitos(id); return; }
 
             int primeiroErro = 0;
+            if (_modo != null)
+            {
+                int resultado = Mandar(_modo.Value, id, valor);
+                if (resultado >= 0) return;
+                if (_outro >= 0 && id != ZoomRelativo) Exigir(resultado, "mover");
+            }
             foreach (Modo modo in Modos)
             {
                 int resultado = Mandar(modo, id, valor);
-                if (resultado >= 0) { _modo = modo; return; }
+                if (resultado >= 0) { if (_outro < 0) _modo = modo; return; }
                 if (primeiroErro == 0) primeiroErro = resultado;
             }
             Exigir(primeiroErro, "mover");
@@ -136,9 +167,40 @@ namespace ControlePTZ.Motor.Usb
             if (_velTilt != null) PararDeTodosOsJeitos(TiltRelativo);
         }
 
-        public bool OutroJeito(bool porPosicao) => false;
+        public bool OutroGiro()
+        {
+            _pan = _tilt = 0;
+            while (++_outro < Outros.Length)
+            {
+                if (Outros[_outro].Equals(_modo) || Mandar(Outros[_outro], _velPan != null ? PanRelativo : TiltRelativo, 0) < 0) continue;
+                _modo = Outros[_outro];
+                return true;
+            }
+            Giro = "";
+            return false;
+        }
 
-        public void Apontar(Eixo eixo, int valor) => Exigir(_driver.Definir(false, IdDe(eixo), valor, Manual), "posicionar");
+        public string Giro
+        {
+            get => _outro < 0 ? "" : Outros[_outro].ToString();
+            set
+            {
+                _outro = Array.FindIndex(Outros, m => m.ToString() == value);
+                _modo = _outro < 0 ? (Modo?)null : Outros[_outro];
+            }
+        }
+
+        /// <summary>O tempo de cada ordem vai para o relatório: há câmera que só responde quando termina de andar.</summary>
+        public void Apontar(Eixo eixo, int valor)
+        {
+            _relogio.Restart();
+            int resultado = _driver.Definir(false, IdDe(eixo), valor, Manual);
+            double demorou = _relogio.Elapsed.TotalMilliseconds;
+            _ordens++;
+            _tempoDasOrdens += demorou;
+            _ordemMaisLonga = Math.Max(_ordemMaisLonga, demorou);
+            Exigir(resultado, "posicionar");
+        }
 
         public int? Ler(Eixo eixo) => Recursos.FaixaDe(eixo) == null ? null : Ler(false, IdDe(eixo));
 
@@ -150,6 +212,20 @@ namespace ControlePTZ.Motor.Usb
 
         public bool? LerFocoAutomatico() =>
             Recursos.FocoAutomatico && _driver.Ler(false, Foco, out _, out int bandeiras) >= 0 ? (bandeiras & Automatico) != 0 : (bool?)null;
+
+        public bool OutroZoom()
+        {
+            while (++_lente < DaLente.Length)
+                if (Mandar(DaLente[_lente], ZoomRelativo, 0) >= 0) return true;
+            _lente = -1;
+            return false;
+        }
+
+        public string GiroDoZoom
+        {
+            get => _lente < 0 ? "" : DaLente[_lente].ToString();
+            set => _lente = Array.FindIndex(DaLente, m => m.ToString() == value);
+        }
 
         public void Ajustar(Ajuste ajuste, int valor) => Exigir(_driver.Definir(true, IdDe(ajuste), valor, Manual), "ajustar a imagem");
         public int? LerAjuste(Ajuste ajuste) => Recursos.FaixaDe(ajuste) == null ? null : Ler(true, IdDe(ajuste));
@@ -169,6 +245,8 @@ namespace ControlePTZ.Motor.Usb
         {
             var texto = new StringBuilder();
             texto.Append("Velocidade: ").Append(ModoDeVelocidade).Append('\n');
+            if (_lente >= 0) texto.Append("Velocidade do zoom: ").Append(GiroDoZoom).Append('\n');
+            if (_ordens > 0) texto.Append($"Ordens de posição: {_ordens}, em média {_tempoDasOrdens / _ordens:0} ms cada, a mais longa {_ordemMaisLonga:0} ms\n");
             foreach (bool imagem in new[] { false, true })
                 foreach (KeyValuePair<int, string> c in imagem ? NomesImagem : NomesCamera)
                 {
@@ -195,12 +273,14 @@ namespace ControlePTZ.Motor.Usb
         public void Dispose() => _driver.Dispose();
 
         private int Mandar(Modo modo, int id, int valor) =>
-            modo.Direto ? _driver.DefinirDireto(id, valor, modo.Bandeiras) : _driver.Definir(false, id, valor, modo.Bandeiras);
+            modo.Junto && id != ZoomRelativo ? _driver.DefinirDireto(PanTiltRelativo, _pan, modo.Bandeiras, _tilt)
+            : modo.Direto && !modo.Junto ? _driver.DefinirDireto(id, valor, modo.Bandeiras)
+            : _driver.Definir(false, id, valor, modo.Bandeiras);
 
         private void PararDeTodosOsJeitos(int id)
         {
             int erro = -1;
-            foreach (Modo modo in Modos)
+            foreach (Modo modo in Modos.Concat(Outros.Where(m => m.Junto)))
             {
                 int resultado = Mandar(modo, id, 0);
                 if (resultado >= 0) erro = 0;

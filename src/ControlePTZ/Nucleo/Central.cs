@@ -80,7 +80,8 @@ namespace ControlePTZ.Nucleo
         private void AbrirCamera(bool ficouAndando = false) =>
             _motor(new Pedido
             {
-                Tipo = "abrir", Id = _config.Camera, Nome = _config.UltimaChave, Liga = ficouAndando, PorPosicao = _config.PorPosicao.ToArray()
+                Tipo = "abrir", Id = _config.Camera, Nome = _config.UltimaChave, Liga = ficouAndando, PorPosicao = _config.PorPosicao.ToArray(),
+                Jeitos = new Dictionary<string, JeitoDaCamera>(_config.Jeitos)
             });
 
         public void Encerrar()
@@ -670,6 +671,7 @@ namespace ControlePTZ.Nucleo
                 else _config.PorPosicao.Remove(nova.Chave);
                 LembrarConfig();
             }
+            AprenderJeito(nova);
             if (!nova.Conectada && antes.Conectada)
             {
                 _atual = null;
@@ -677,6 +679,18 @@ namespace ControlePTZ.Nucleo
                 _gravando = false;
             }
             if (!nova.Conectada && (antes.Conectada || _mensagem == Procurando || _mensagem == Reconectando)) Falar(nova.Problema);
+        }
+
+        private void AprenderJeito(EstadoCamera nova)
+        {
+            if (nova.Jeito == null) return;
+            _config.Jeitos.TryGetValue(nova.Chave, out JeitoDaCamera antes);
+            bool Achou(string velho, string novo) => novo != null && novo != Movimentador.Nenhum && novo != velho;
+            if (antes?.Giro == nova.Jeito.Giro && antes?.Zoom == nova.Jeito.Zoom) return;
+            if (Achou(antes?.Giro, nova.Jeito.Giro)) Falar("Achei o comando: agora ela gira sem parar");
+            if (Achou(antes?.Zoom, nova.Jeito.Zoom)) Falar("Achei o comando: agora dá zoom sem parar");
+            _config.Jeitos[nova.Chave] = nova.Jeito;
+            LembrarConfig();
         }
 
         private void DevolverAjustes()
@@ -696,6 +710,7 @@ namespace ControlePTZ.Nucleo
             }
             _config.Camera = id;
             _config.PorPosicao.Remove(Chave); // escolher de novo é o jeito de o programa reaprender como ela anda
+            _config.Jeitos.Remove(Chave);
             _cameras = null;
             LembrarConfig();
             Falar(Procurando);

@@ -141,7 +141,7 @@ namespace ControlePTZ.Motor.Usb
                 return _camera == null ? SemInterface : _camera.Set(id, valor, bandeiras);
             }
 
-            public int DefinirDireto(int id, int valor, int bandeiras)
+            public int DefinirDireto(int id, int valor, int bandeiras, int segundo)
             {
                 if (_direto == null) return SemInterface;
                 Guid conjunto = ConjuntoCamera;
@@ -154,6 +154,7 @@ namespace ControlePTZ.Motor.Usb
                     Marshal.WriteInt32(pedido, 20, PedidoDeEscrita);
                     Marshal.WriteInt32(pedido, 24, valor);
                     Marshal.WriteInt32(pedido, 28, bandeiras);
+                    Marshal.WriteInt32(pedido, 36, segundo);
                     return _direto.Set(ref conjunto, id, IntPtr.Zero, 0, pedido, TamanhoDoPedido);
                 }
                 finally { Marshal.FreeHGlobal(pedido); }

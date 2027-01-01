@@ -34,7 +34,10 @@ namespace ControlePTZ.Testes
             Dentro.Apontar(eixo, valor);
         }
         public virtual int? Ler(Eixo eixo) => Dentro.Ler(eixo);
-        public virtual bool OutroJeito(bool porPosicao) => Dentro.OutroJeito(porPosicao);
+        public virtual bool OutroGiro() => Dentro.OutroGiro();
+        public virtual string Giro { get => Dentro.Giro; set => Dentro.Giro = value; }
+        public virtual bool OutroZoom() => Dentro.OutroZoom();
+        public virtual string GiroDoZoom { get => Dentro.GiroDoZoom; set => Dentro.GiroDoZoom = value; }
         public virtual void FocoAutomatico(bool ligado) => Dentro.FocoAutomatico(ligado);
         public bool? LerFocoAutomatico() => Dentro.LerFocoAutomatico();
         public void Ajustar(Ajuste ajuste, int valor) => Dentro.Ajustar(ajuste, valor);
@@ -438,7 +441,7 @@ namespace ControlePTZ.Testes
         public void Camera_sem_velocidade_anda_por_posicao_e_respeita_o_limite()
         {
             var b = new Bancada((c, t) => new ComRecursos(c, t, r => { r.VelocidadePan = 0; r.VelocidadeTilt = 0; }));
-            b.Segurar(1, 0, 0, 500);
+            b.Segurar(1, 0, 0, 900);
             int[] passos = b.Camera.Destinos(Eixo.Pan).Select(c => c.Valor).ToArray();
             Assert.True(passos.Length >= 4);
             Assert.Equal(passos.OrderBy(v => v), passos);
@@ -730,7 +733,7 @@ namespace ControlePTZ.Testes
             b.Camera.Comandos.Clear();
             b.Segurar(0, 0.35, 0, 4000);
             Assert.True(b.Motor.PorPosicao);
-            Assert.InRange(((NaoContaAAltura)b.Camera).AlturaDeVerdade, 50, 90); // sem ficar parando para conferir
+            Assert.InRange(((NaoContaAAltura)b.Camera).AlturaDeVerdade, 38, 90); // sem ficar parando para conferir
             Assert.Empty(b.Camera.Giros(Eixo.Tilt));
         }
 

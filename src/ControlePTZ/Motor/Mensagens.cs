@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Web.Script.Serialization;
 
 namespace ControlePTZ.Motor
@@ -16,7 +17,16 @@ namespace ControlePTZ.Motor
         public bool Liga { get; set; }
         /// <summary>Em "abrir", as câmeras que o painel já sabe que só andam por posição.</summary>
         public string[] PorPosicao { get; set; }
+        /// <summary>Em "abrir", o que já se descobriu de cada câmera.</summary>
+        public Dictionary<string, JeitoDaCamera> Jeitos { get; set; }
         public Posicao Posicao { get; set; }
+    }
+
+    /// <summary>O comando que faz esta câmera girar, e a lente andar, sem parar a cada passo. "nenhum": já se tentou tudo. Nulo: ainda não se sabe.</summary>
+    public sealed class JeitoDaCamera
+    {
+        public string Giro { get; set; }
+        public string Zoom { get; set; }
     }
 
     /// <summary>O que o motor conta ao painel.</summary>
@@ -64,6 +74,7 @@ namespace ControlePTZ.Motor
         public bool Dormindo { get; set; }
         /// <summary>Como ela mostrou que anda: por posição ou com o comando de girar. Nulo enquanto não andou.</summary>
         public bool? PorPosicao { get; set; }
+        public JeitoDaCamera Jeito { get; set; }
     }
 
     public static class Json

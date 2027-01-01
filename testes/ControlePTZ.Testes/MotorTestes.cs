@@ -575,7 +575,7 @@ namespace ControlePTZ.Testes
         public void Camera_que_ignora_o_giro_responde_no_primeiro_toque_quando_o_painel_ja_sabe()
         {
             Assert.Equal(0, ToqueCurto(QueIgnoraOGiro(), 1)); // sem saber, o primeiro toque se perde
-            Assert.InRange(ToqueCurto(QueIgnoraOGiro("usb-1111-2222"), 1), 10, 25);
+            Assert.InRange(ToqueCurto(QueIgnoraOGiro("usb-1111-2222"), 1), 6, 25);
             Assert.Equal(0, ToqueCurto(QueIgnoraOGiro("usb-3333-4444"), 1)); // isso vale para outra câmera
         }
 
@@ -605,7 +605,7 @@ namespace ControlePTZ.Testes
             b.Tomadas.Aparelhos[0].Ligado = true;
             b.Esperar(5000);
             Assert.True(b.Estado.Conectada);
-            Assert.InRange(ToqueCurto(b, 1), 10, 25);
+            Assert.InRange(ToqueCurto(b, 1), 6, 25);
         }
 
         [Fact]

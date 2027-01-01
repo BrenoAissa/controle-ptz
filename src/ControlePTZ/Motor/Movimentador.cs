@@ -45,6 +45,20 @@ namespace ControlePTZ.Motor
         /// <summary>Interrompida no meio de uma cena, a câmera ainda pode estar terminando o caminho.</summary>
         private const int RestoDaViagem = 4000;
 
+        /// <summary>
+        /// Por posição, há câmera que faz de cada ordem um movimento completo, com arranque e freada, e só olha a seguinte quando acaba
+        /// (medido em vídeo na HCSTVCON HC-HK10UH). Um grau leva 114 ms, e o tempo cresce com a raiz da distância. Mandando antes da hora,
+        /// as ordens se acumulam e o giro sai em lances. Aqui os passos são curtos, e cada um espera o anterior acabar.
+        /// </summary>
+        private const double TempoDeUmPasso = 114, MaiorPasso = 8, CurvaDoPasso = 1.32;
+
+        /// <summary>
+        /// Andar por posição nunca é tão liso quanto girar. Com a tecla segurada, experimenta um comando de girar por vez, e só fica com ele
+        /// se a câmera passar do último destino pedido e depois obedecer à parada.
+        /// </summary>
+        private const double ForcaDaExperiencia = 0.15;
+        private const int GestoLongo = 700, TempoDaExperiencia = 500, EntreOlhadas = 100, EntreExperiencias = 1500, EspacoLivre = 12;
+
         private sealed class EixoMovel
         {
             public Eixo Eixo;
@@ -53,6 +67,8 @@ namespace ControlePTZ.Motor
             public int Enviado;
             public double Alvo;
             public int? AlvoEnviado;
+            /// <summary>Por posição, a hora em que o passo anterior acaba.</summary>
+            public long LivreEm;
 
             /// <summary>Última posição lida, e o que se mandou andar desde então.</summary>
             public int? Marco;
@@ -73,6 +89,18 @@ namespace ControlePTZ.Motor
             public readonly Dictionary<Eixo, int?> Lido = new Dictionary<Eixo, int?>();
             public long ConferirEm, Limite;
             public int Paradas, Tentativas;
+        }
+
+        private sealed class Experiencia
+        {
+            public Eixo Eixo;
+            public int Sentido;
+            /// <summary>O último destino pedido por posição, na medida do eixo. Só quem obedece ao comando novo passa dele.</summary>
+            public double Marca, Prova;
+            public long Ate, OlharEm;
+            public bool Parada;
+            /// <summary>Onde ela estava logo depois da ordem de parar.</summary>
+            public double? Parou;
         }
 
         private readonly ICamera _camera;
@@ -100,6 +128,16 @@ namespace ControlePTZ.Motor
         private bool _contaAndando, _soContaParada;
         private int? _vigiaPan, _vigiaTilt;
         private int _insistencias;
+        private Experiencia _experiencia;
+        private long _experimentarEm, _zoomDesde;
+        private string _giroAprovado, _zoomAprovado;
+        private int _girosTentados, _zoomsTentados;
+        private bool _semOutroGiro, _semOutroZoom;
+        /// <summary>Com a tecla segurada, a lente anda com o comando de zoom contínuo, e não de valor em valor.</summary>
+        private bool _lenteGira;
+        private long _lenteEm;
+        private double? _lenteVista;
+        private int _lenteOlhadas;
 
         public Movimentador(ICamera camera) => _camera = camera;
 
@@ -118,6 +156,36 @@ namespace ControlePTZ.Motor
 
         /// <summary>O jeito que já funcionou com esta câmera em outro dia.</summary>
         public void Preferir(bool porPosicao) => PorPosicao = porPosicao && (FaixaDe(Eixo.Pan) != null || FaixaDe(Eixo.Tilt) != null);
+
+        public const string Nenhum = "nenhum";
+
+        /// <summary>O comando que fez a câmera girar sem parar a cada passo. <see cref="Nenhum"/> depois de tentar todos, nulo enquanto não se sabe.</summary>
+        public string GiroQueAnda => _giroAprovado ?? (_semOutroGiro && _girosTentados > 0 ? Nenhum : null);
+        public string ZoomQueAnda => _zoomAprovado ?? (_semOutroZoom && _zoomsTentados > 0 ? Nenhum : null);
+
+        /// <summary>Ainda há comando para experimentar com a tecla segurada.</summary>
+        public bool FaltaTentarGiro => PorPosicao && !_semOutroGiro && (Velocidade(Eixo.Pan) > 0 || Velocidade(Eixo.Tilt) > 0);
+        public bool FaltaTentarZoom => !_lenteGira && !_semOutroZoom && _camera.Recursos.Zoom != null && _camera.Recursos.VelocidadeZoom > 0;
+
+        /// <summary>No teste da câmera não há culto para atrapalhar: as experiências vêm uma atrás da outra.</summary>
+        public bool ComPressa { get; set; }
+
+        /// <summary>O que se descobriu em outro dia.</summary>
+        public void Lembrar(string giro, string zoom)
+        {
+            if (giro == Nenhum) { _semOutroGiro = true; _girosTentados = 1; }
+            else if (!string.IsNullOrEmpty(giro))
+            {
+                _camera.Giro = _giroAprovado = giro;
+                PorPosicao = false;
+            }
+            if (zoom == Nenhum) { _semOutroZoom = true; _zoomsTentados = 1; }
+            else if (!string.IsNullOrEmpty(zoom))
+            {
+                _camera.GiroDoZoom = _zoomAprovado = zoom;
+                _lenteGira = true;
+            }
+        }
 
         public bool Viajando => _viagem != null;
 
@@ -138,6 +206,8 @@ namespace ControlePTZ.Motor
             _validade = agora + SemConfirmacao;
             bool andava = _pan.Intencao != 0 || _tilt.Intencao != 0;
             bool anda = x != 0 || y != 0;
+            if (_experiencia != null && !_experiencia.Parada && Math.Sign(_experiencia.Eixo == Eixo.Pan ? x : _experiencia.Eixo == Eixo.Tilt ? y : zoom) != _experiencia.Sentido)
+                PararExperiencia(agora);
             if (anda && !andava) ComecarAAndar(agora);
             if (!anda && andava) PararEixos(agora);
             else
@@ -182,7 +252,8 @@ namespace ControlePTZ.Motor
         public void Entregar(long agora)
         {
             if (Movendo || Viajando) Parar(agora);
-            _repetirEm = _vigiarEm = 0;
+            LargarExperiencia(agora);
+            _repetirEm = _vigiarEm = _lenteEm = 0;
             EsquecerMarcos(agora + RestoDaViagem);
             _andouEm = Nunca;
         }
@@ -199,6 +270,7 @@ namespace ControlePTZ.Motor
                 _pulsoZoomAte = Math.Max(agora, _pulsoZoomAte) + 120 * Math.Abs(cliques);
                 return;
             }
+            LargarExperiencia(agora);
             LargarZoomDaViagem();
             double atual = ZoomAtual(agora);
             DefinirAlvoZoom(faixa.Min > 0
@@ -211,6 +283,7 @@ namespace ControlePTZ.Motor
         {
             Faixa faixa = _camera.Recursos.Zoom;
             if (faixa == null) return;
+            LargarExperiencia(agora);
             LargarZoomDaViagem();
             ZoomAtual(agora);
             DefinirAlvoZoom(ZoomDaFracao(faixa, fracao), agora);
@@ -219,8 +292,10 @@ namespace ControlePTZ.Motor
         public void Ir(Posicao destino, long agora)
         {
             if (Movendo) Parar(agora);
+            LargarExperiencia(agora);
             _repetirEm = 0;
             _vigiarEm = 0;
+            _lenteEm = 0;
             EsquecerMarcos(0);
             _zoomQuando = Nunca;
 
@@ -246,11 +321,16 @@ namespace ControlePTZ.Motor
             }
             if (_vigiarEm != 0 && agora >= _vigiarEm) VigiarParada(agora);
             if (_conferirEm != 0 && agora >= _conferirEm) ConferirParada(agora);
+            if (_lenteEm != 0 && agora >= _lenteEm) ConferirLente(agora);
 
-            SomarEsforco(segundos, agora);
-            OlharALente(agora);
-            AvancarAlvos(segundos, agora);
+            if (_experiencia == null)
+            {
+                SomarEsforco(segundos, agora);
+                OlharALente(agora);
+                AvancarAlvos(segundos, agora);
+            }
             if (agora < _proximo) return;
+            if (Experimentar(agora)) return;
             if (ConferirAndando(agora)) return;
 
             if (_viagem != null && _viagem.Fila.Count > 0) { AvancarViagem(agora); return; }
@@ -337,6 +417,11 @@ namespace ControlePTZ.Motor
             }
             _repetirEm = agora + RepetirParada;
             MandarParada(agora);
+            if (_experiencia != null)
+            {
+                if (!_experiencia.Parada && _experiencia.Eixo != Eixo.Zoom) PararExperiencia(agora);
+                return; // o resultado sai daqui a pouco, com a câmera quieta
+            }
             Frear(_pan, pan, agora);
             Frear(_tilt, tilt, agora);
         }
@@ -352,11 +437,151 @@ namespace ControlePTZ.Motor
             int? onde = _camera.Ler(eixo.Eixo);
             if (onde == null) return;
             int falta = eixo.AlvoEnviado.Value - onde.Value;
-            if (Math.Abs(falta) <= 3 * Math.Max(1, faixa.Passo) + 0.7 * Math.Abs(intencao) * PorSegundo) return;
+            if (Math.Abs(falta) <= 3 * Math.Max(1, faixa.Passo) + 0.7 * RitmoDe(Math.Abs(intencao), faixa)) return;
             int alvo = faixa.Ajustar(onde.Value + Math.Sign(falta) * Math.Max(1, faixa.Passo));
             Contar(agora, () => _camera.Apontar(eixo.Eixo, alvo));
             eixo.Alvo = alvo;
             eixo.AlvoEnviado = alvo;
+        }
+
+        // ---------- girar sem parar ----------
+
+        /// <returns>Verdadeiro quando a vez é da experiência: nenhuma outra ordem sai.</returns>
+        private bool Experimentar(long agora)
+        {
+            if (_experiencia == null && !ComecarExperiencia(agora)) return false;
+            Experiencia e = _experiencia;
+            if (e == null || agora < e.OlharEm) return true;
+            e.OlharEm = agora + EntreOlhadas;
+            double? onde = Medir(e.Eixo);
+            bool passou = onde != null && (onde.Value - e.Marca) * e.Sentido >= e.Prova;
+            if (!e.Parada)
+            {
+                if (passou || agora >= e.Ate) PararExperiencia(agora);
+                return true;
+            }
+            if (agora < e.Ate) return true;
+            if (passou && e.Parou == null)
+            {
+                e.Parou = onde;
+                e.Ate = agora + EsperaDaParada(e.Eixo);
+                return true;
+            }
+            _experiencia = null;
+            bool parou = passou && Math.Abs(onde.Value - e.Parou.Value) < e.Prova;
+            if (parou) Aprovar(e.Eixo);
+            else
+            {
+                _experimentarEm = agora + (ComPressa ? 200 : EntreExperiencias);
+                if (passou) Segurar(e.Eixo, agora);
+                RetomarPorPosicao(agora);
+            }
+            return true;
+        }
+
+        private bool ComecarExperiencia(long agora)
+        {
+            if (agora < _experimentarEm || _emDuvida || _viagem != null) return false;
+            int longo = ComPressa ? 250 : GestoLongo;
+            if (FaltaTentarGiro)
+                foreach (EixoMovel eixo in new[] { _pan, _tilt })
+                {
+                    int maximo = Velocidade(eixo.Eixo), sentido = Math.Sign(eixo.Intencao);
+                    if (Math.Abs(eixo.Intencao) < ForcaDaExperiencia || maximo == 0 || eixo.Provas == 0 || eixo.AlvoEnviado == null || agora - eixo.Desde < longo) continue;
+                    Faixa faixa = FaixaDe(eixo.Eixo);
+                    int passo = Math.Max(1, faixa.Passo);
+                    if ((sentido > 0 ? faixa.Max - eixo.AlvoEnviado.Value : eixo.AlvoEnviado.Value - faixa.Min) < EspacoLivre * passo) continue;
+                    if (!_camera.OutroGiro()) { _semOutroGiro = true; return false; }
+                    _girosTentados++;
+                    return Comecar(eixo.Eixo, sentido * Math.Max(Math.Abs(Nivel(eixo, agora)), (int)Math.Ceiling(maximo * 0.35)), eixo.AlvoEnviado.Value, 2 * passo, agora);
+                }
+            if (!FaltaTentarZoom || Math.Abs(_zoom) < ForcaDaExperiencia || _zoomEnviado == null || agora - _zoomDesde < longo) return false;
+            double marca = FracaoDoZoom(_camera.Recursos.Zoom, _zoomEnviado.Value);
+            if (_zoom > 0 ? marca > 0.85 : marca < 0.15) return false;
+            if (!_camera.OutroZoom()) { _semOutroZoom = true; return false; }
+            _zoomsTentados++;
+            return Comecar(Eixo.Zoom, Math.Sign(_zoom) * Math.Max(1, (int)Math.Ceiling(Math.Max(0.35, Math.Abs(_zoom)) * _camera.Recursos.VelocidadeZoom)), marca, 0.02, agora);
+        }
+
+        private bool Comecar(Eixo eixo, int nivel, double marca, double prova, long agora)
+        {
+            _experiencia = new Experiencia { Eixo = eixo, Sentido = Math.Sign(nivel), Marca = marca, Prova = prova, Ate = agora + TempoDaExperiencia, OlharEm = agora + EntreOlhadas };
+            if (Mandou(eixo, nivel, agora)) return true;
+            _experiencia = null; // o driver aceitou parar e recusou andar: não serve
+            _experimentarEm = agora;
+            return false;
+        }
+
+        private bool Mandou(Eixo eixo, int nivel, long agora)
+        {
+            try { Contar(agora, () => _camera.Girar(eixo, nivel)); return true; }
+            catch (CameraException) { return false; }
+        }
+
+        private void PararExperiencia(long agora)
+        {
+            _experiencia.Parada = true;
+            _experiencia.Ate = agora + EsperaDaParada(_experiencia.Eixo);
+            _experiencia.OlharEm = _experiencia.Ate;
+            Mandou(_experiencia.Eixo, 0, agora);
+        }
+
+        private static int EsperaDaParada(Eixo eixo) => eixo == Eixo.Zoom ? 300 : 200;
+
+        /// <summary>Veio outra ordem no meio: nada se conclui.</summary>
+        private void LargarExperiencia(long agora)
+        {
+            if (_experiencia == null) return;
+            Experiencia e = _experiencia;
+            _experiencia = null;
+            if (!e.Parada) Mandou(e.Eixo, 0, agora);
+            _experimentarEm = agora + EntreExperiencias;
+        }
+
+        /// <summary>A posição do eixo, ou a fração do zoom, que vale igual em qualquer lente.</summary>
+        private double? Medir(Eixo eixo)
+        {
+            int? onde = _camera.Ler(eixo);
+            return onde == null ? (double?)null : eixo == Eixo.Zoom ? FracaoDoZoom(_camera.Recursos.Zoom, onde.Value) : onde.Value;
+        }
+
+        private void Aprovar(Eixo eixo)
+        {
+            if (eixo == Eixo.Zoom)
+            {
+                _zoomAprovado = _camera.GiroDoZoom;
+                _lenteGira = true;
+                _nivelZoom = 0;
+                _zoomQuando = Nunca;
+                return;
+            }
+            _giroAprovado = _camera.Giro;
+            PorPosicao = _giroFalhou = _posicaoFalhou = false;
+            foreach (EixoMovel movel in new[] { _pan, _tilt })
+            {
+                movel.Provas = movel.Eixo == eixo ? ProvasQueBastam : 0;
+                movel.Preso = null;
+                movel.Zerar(null);
+                movel.AlvoEnviado = null;
+                movel.Enviado = 0;
+            }
+            _marcado = false;
+        }
+
+        /// <summary>Ela aceitou andar e ignorou a parada. Apontar para onde ela está faz parar.</summary>
+        private void Segurar(Eixo eixo, long agora)
+        {
+            int? onde = _camera.Ler(eixo);
+            if (onde != null) Contar(agora, () => _camera.Apontar(eixo, onde.Value));
+        }
+
+        private void RetomarPorPosicao(long agora)
+        {
+            foreach (EixoMovel eixo in new[] { _pan, _tilt })
+                if (eixo.Intencao != 0 && !PorVelocidade(eixo.Eixo)) PartirDeOndeEsta(eixo);
+            if (_zoom == 0) return;
+            _zoomQuando = Nunca;
+            DefinirAlvoZoom(ZoomAtual(agora), agora);
         }
 
         // ---------- a câmera saiu do lugar? ----------
@@ -420,8 +645,8 @@ namespace ControlePTZ.Motor
         private bool ConferirAndando(long agora)
         {
             if (_emDuvida || _soContaParada || !(_pan.JaDeviaTerAndado || _tilt.JaDeviaTerAndado)) return false;
-            bool parada = false;
-            Contar(agora, () =>
+            bool parada = false, gira = PorVelocidade(Eixo.Pan) || PorVelocidade(Eixo.Tilt);
+            Action olhar = () =>
             {
                 foreach (EixoMovel eixo in new[] { _pan, _tilt })
                 {
@@ -431,8 +656,10 @@ namespace ControlePTZ.Motor
                     else if (onde == eixo.Marco) parada = true;
                     else { _contaAndando = true; Provar(eixo, onde); }
                 }
-            });
-            if (!parada) return true;
+            };
+            // Por posição, a leitura não toma a vez do próximo passo: o giro sairia com um soluço.
+            if (gira) Contar(agora, olhar); else olhar();
+            if (!parada) return gira;
             _emDuvida = true;
             _releituras = 0;
             _conferirEm = agora + EsperaDaDuvida;
@@ -471,11 +698,11 @@ namespace ControlePTZ.Motor
         private void TrocarDeJeito(long agora)
         {
             bool temGiro = Velocidade(Eixo.Pan) > 0 || Velocidade(Eixo.Tilt) > 0;
-            if (temGiro && !PorPosicao) _giroFalhou = true;
-            else _posicaoFalhou = !_camera.OutroJeito(porPosicao: true);
+            if (temGiro && !PorPosicao) { _giroFalhou = true; _giroAprovado = null; }
+            else _posicaoFalhou = true;
 
             if (!_posicaoFalhou) PorPosicao = true;
-            else if (temGiro && (!_giroFalhou || _camera.OutroJeito(porPosicao: false))) PorPosicao = _giroFalhou = false;
+            else if (temGiro && (!_giroFalhou || _camera.OutroGiro())) PorPosicao = _giroFalhou = false;
             else
             {
                 PorPosicao = _giroFalhou = _posicaoFalhou = false;
@@ -582,24 +809,35 @@ namespace ControlePTZ.Motor
             Faixa faixa = FaixaDe(eixo.Eixo);
             if (faixa == null || eixo.Intencao == 0) return false;
             int alvo = faixa.Ajustar(eixo.Alvo);
-            if (alvo == eixo.AlvoEnviado) return false;
+            if (alvo == eixo.AlvoEnviado || agora < eixo.LivreEm) return false;
+            double passos = eixo.AlvoEnviado == null ? 1 : Math.Abs(alvo - eixo.AlvoEnviado.Value) / (double)Math.Max(1, faixa.Passo);
             Contar(agora, () => _camera.Apontar(eixo.Eixo, alvo));
             eixo.AlvoEnviado = alvo;
+            eixo.LivreEm = agora + (long)(TempoDeUmPasso * Math.Sqrt(passos));
             return true;
         }
+
+        /// <summary>Quantos dos menores passos da câmera vão em cada ordem. Quanto mais devagar, mais curto.</summary>
+        private double PassosPorOrdem(double forca) => Math.Max(1, Math.Round(MaiorPasso * Math.Pow(forca * _fatorZoom, CurvaDoPasso)));
+
+        /// <summary>A velocidade que sai desses passos, na unidade do eixo por segundo.</summary>
+        private double RitmoDe(double forca, Faixa faixa) =>
+            Math.Min(forca * PorSegundo, Math.Sqrt(PassosPorOrdem(forca)) * Math.Max(1, faixa.Passo) * 1000 / TempoDeUmPasso);
 
         // ---------- zoom ----------
 
         private void MudarZoom(double valor, long agora)
         {
             double antes = _zoom;
-            if (antes == 0 && valor != 0)
+            if (antes == 0 && valor != 0 && !_lenteGira)
             {
                 _alvoZoom = ZoomAtual(agora);
                 _zoomQuando = agora;
             }
             if (Math.Sign(antes) != Math.Sign(valor))
             {
+                _zoomDesde = agora;
+                _lenteEm = 0;
                 if (valor == 0) { _zoom = 0; FrearZoom(antes, agora); }
                 _lenteLida = null;
                 _lenteDesde = _lenteAte = _olharEm = 0;
@@ -609,7 +847,7 @@ namespace ControlePTZ.Motor
 
         private void OlharALente(long agora)
         {
-            if (_zoom == 0 || _camera.Recursos.Zoom == null || agora < _olharEm) return;
+            if (_zoom == 0 || _camera.Recursos.Zoom == null || _lenteGira || agora < _olharEm) return;
             _olharEm = agora + OlharLente;
             int? onde = _camera.Ler(Eixo.Zoom);
             if (onde == null || onde == _lenteLida) return;
@@ -628,11 +866,21 @@ namespace ControlePTZ.Motor
         /// </summary>
         private void FrearZoom(double forca, long agora)
         {
-            if (_camera.Recursos.Zoom == null)
+            if (_experiencia != null)
+            {
+                if (!_experiencia.Parada && _experiencia.Eixo == Eixo.Zoom) PararExperiencia(agora);
+                return;
+            }
+            if (_camera.Recursos.Zoom == null || _lenteGira)
             {
                 if (_nivelZoom == 0) return;
                 Contar(agora, () => _camera.Girar(Eixo.Zoom, 0));
                 _nivelZoom = 0;
+                if (!_lenteGira) return;
+                _zoomQuando = Nunca;
+                _lenteVista = null;
+                _lenteOlhadas = 0;
+                _lenteEm = agora + RepetirParada;
                 return;
             }
             if (_zoomEnviado == null || _lenteAte - _lenteDesde < LenteConhecida) return;
@@ -646,6 +894,25 @@ namespace ControlePTZ.Motor
             DefinirAlvoZoom(alvo, agora);
             Contar(agora, () => _camera.Apontar(Eixo.Zoom, alvo));
             _zoomEnviado = alvo;
+        }
+
+        /// <summary>Repete a parada da lente e confere se ela obedeceu. Se não, o zoom volta a ir por posição.</summary>
+        private void ConferirLente(long agora)
+        {
+            _lenteEm = 0;
+            if (_zoom != 0 || _viagem != null || agora - _zoomQuando < ZoomRecente) return;
+            if (_lenteOlhadas++ == 0)
+            {
+                Mandou(Eixo.Zoom, 0, agora);
+                _lenteEm = agora + 300;
+                return;
+            }
+            double? onde = Medir(Eixo.Zoom);
+            if (_lenteVista == null) { _lenteVista = onde; _lenteEm = agora + 300; return; }
+            if (onde == null || Math.Abs(onde.Value - _lenteVista.Value) < 0.015) return;
+            _lenteGira = false;
+            _zoomAprovado = null;
+            Segurar(Eixo.Zoom, agora);
         }
 
         private double ZoomAtual(long agora)
@@ -666,7 +933,7 @@ namespace ControlePTZ.Motor
 
         private bool AndarZoom(long agora)
         {
-            if (_camera.Recursos.Zoom == null)
+            if (_camera.Recursos.Zoom == null || (_lenteGira && (_zoom != 0 || _nivelZoom != 0)))
             {
                 int maximo = _camera.Recursos.VelocidadeZoom;
                 if (maximo == 0) return false;
@@ -699,7 +966,7 @@ namespace ControlePTZ.Motor
         private void AvancarAlvos(double segundos, long agora)
         {
             Faixa zoom = _camera.Recursos.Zoom;
-            if (_zoom != 0 && zoom != null)
+            if (_zoom != 0 && zoom != null && !_lenteGira)
             {
                 DefinirAlvoZoom(zoom.Min > 0
                     ? _alvoZoom * Math.Exp(_zoom * segundos * Math.Log(zoom.Max / (double)zoom.Min) / SegundosDeZoomInteiro)
@@ -710,7 +977,9 @@ namespace ControlePTZ.Motor
             {
                 Faixa faixa = FaixaDe(eixo.Eixo);
                 if (_emDuvida || faixa == null || eixo.Intencao == 0 || PorVelocidade(eixo.Eixo)) continue;
-                eixo.Alvo = Math.Max(faixa.Min, Math.Min(faixa.Max, eixo.Alvo + eixo.Intencao * PorSegundo * segundos));
+                double alvo = eixo.Alvo + eixo.Intencao * PorSegundo * segundos, passo = (PassosPorOrdem(Math.Abs(eixo.Intencao)) + 0.49) * Math.Max(1, faixa.Passo);
+                if (eixo.AlvoEnviado != null) alvo = Math.Max(eixo.AlvoEnviado.Value - passo, Math.Min(eixo.AlvoEnviado.Value + passo, alvo));
+                eixo.Alvo = Math.Max(faixa.Min, Math.Min(faixa.Max, alvo));
             }
         }
 

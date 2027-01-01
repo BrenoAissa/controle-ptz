@@ -4,6 +4,22 @@ O Controle PTZ move a câmera pelos controles UVC do driver de vídeo do Windows
 
 A comparação não substitui o teste na câmera. Na HCSTVCON HC-HK10UH, para a qual o programa foi feito, o zoom funcionou por USB com o OBS aberto e as setas da versão 1.0.0 não moveram a câmera. Desde a 1.0.1 o programa anda por posição quando o comando de girar é aceito e a câmera não sai do lugar. Com isso as setas para os lados funcionaram nela e as setas para cima e para baixo quase não andavam. Por posição, a velocidade era medida pelo curso de cada eixo, e o vertical é mais curto. A 1.1.1 usa a mesma velocidade nos dois. Falta confirmar o vertical nela.
 
+## O que o vídeo da HC-HK10UH mostrou
+
+Em 31 de dezembro de 2026, com a 1.1.3, a tela do OBS foi filmada a 24 quadros por segundo enquanto alguém apertava as setas. O deslocamento da imagem foi medido quadro a quadro, descontando o balanço do celular. Os graus são estimados pela proporção entre os toques.
+
+| O que foi feito | O que a câmera fez |
+|---|---|
+| Toque curto | Um movimento de uns 3 graus em 0,2 segundo, com arranque e freada |
+| Seta segurada na velocidade normal | Lances de uns 6 graus a cada 0,28 segundo. Entre um e outro ela quase para |
+
+O programa mandava uma posição nova a cada 60 ms. A câmera só começa a seguinte quando termina a atual, e as ordens que chegam no meio se juntam em um passo maior. Os tempos batem com uma aceleração constante: um grau leva perto de 114 ms, e o tempo cresce com a raiz da distância.
+
+Por isso, na 1.2.0:
+
+- Com a tecla segurada por mais de 0,7 segundo, o programa experimenta um comando de girar por vez. Só fica com ele se a câmera passar do último destino pedido e depois parar quando mandam. O mesmo vale para o zoom.
+- Se nenhum servir, as setas andam em passos curtos, e cada ordem espera a anterior acabar. Em uma câmera simulada com esses tempos, o balanço em volta de um giro uniforme caiu de 1 grau para menos de 0,35 na velocidade normal. Ela também fica mais lenta: de uns 21 para uns 12 graus por segundo.
+
 ## Ponto a ponto
 
 | Ponto | Nos outros projetos | No Controle PTZ |
@@ -14,10 +30,10 @@ A comparação não substitui o teste na câmera. Na HCSTVCON HC-HK10UH, para a 
 | Caminho direto do driver | [ptz-controller][direto] usa `IKsPropertySet` com um pedido de 40 bytes | Igual, só quando o caminho comum é recusado |
 | Parar | Os cinco que giram por velocidade mandam 0 quando a tecla é solta. Na PTZ Pro 2, a bandeira 0x2 move a câmera e [ignora a parada][hardware] | 0x2 fica por último. A parada é repetida depois de 200 ms. Se a posição ainda mudar, a parada vai de todos os jeitos conhecidos |
 | Diagonal | Na PTZ Pro 2, parar um eixo [freia o outro][hardware] | Ao parar um eixo, manda de novo o comando do outro |
-| Girar sem sair do lugar | Nenhum confere | Se a posição não muda com o comando de girar, as setas passam a mandar a posição, um passo de cada vez. O programa guarda isso para aquele modelo de câmera |
+| Girar sem sair do lugar | Nenhum confere | Se a posição não muda com o comando de girar, as setas passam a mandar a posição, um passo de cada vez, e o programa experimenta os outros comandos, começando pelo que leva pan e tilt juntos (controle 17). O que funcionar fica guardado para aquele modelo de câmera |
 | Ir a uma posição | Posição absoluta com a bandeira 0x2 ([uvc-ptz-win][posicao-1], [obs-ptz][posicao-2]) | Igual, e confere onde a câmera chegou |
 | Foco | 0x1 para automático e 0x2 para manual ([ptz-camera-controller][foco-1], [obs-ptz][foco-2]) | Igual, mantendo a distância atual |
-| Ritmo dos comandos | O [obs-ptz][ritmo] manda um a cada 60 ms, porque uma câmera às vezes parava de responder com 33 por segundo | Um a cada 60 ms |
+| Ritmo dos comandos | O [obs-ptz][ritmo] manda um a cada 60 ms, porque uma câmera às vezes parava de responder com 33 por segundo | Um a cada 60 ms. Por posição, cada passo espera o anterior acabar |
 | Câmera que não informa a posição | A PTZ Pro 2 anda, mas [não diz onde está][hardware] | As setas funcionam e as cenas ficam com cadeado |
 | Câmera de cabeça para baixo | [ptz-camera-controller][lados-1] e [PtzCamControl][lados-2] têm opção de inverter cada eixo | Botões ⇄ e ⇅ na página da câmera |
 | Cabo solto | O [obs-ptz][cabo] percebe e procura a câmera de novo | Confere a cada 2 segundos e reconecta. Se a câmera ficou girando, a primeira ordem é parar |

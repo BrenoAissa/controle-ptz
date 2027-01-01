@@ -54,6 +54,8 @@ namespace ControlePTZ.Motor
 
             Etapa(0.05, "Vendo como ela anda");
             foreach (int ms in DescobrirComoAnda()) yield return ms;
+            Etapa(0.07, "Procurando o giro sem parar");
+            foreach (int ms in ProcurarSemParar(zoom: false)) yield return ms;
             Etapa(0.1, "Girando para os lados");
             foreach (int ms in TestarEixo(Eixo.Pan, "Lados", 0.5)) yield return ms;
             Etapa(0.25, "Subindo e descendo");
@@ -61,6 +63,8 @@ namespace ControlePTZ.Motor
             if (_paradasBoas + _paradasRuins == 0) Linha("⚠️ Parada: veja na imagem se a câmera parou sempre que o movimento acabou.");
             else Linha(_paradasRuins == 0 ? "✅ Parada: parou em todas as vezes." : $"❌ Parada: continuou andando em {_paradasRuins} de {_paradasRuins + _paradasBoas} vezes.");
 
+            Etapa(0.4, "Procurando o zoom sem parar");
+            foreach (int ms in ProcurarSemParar(zoom: true)) yield return ms;
             Etapa(0.45, "Aproximando e abrindo o zoom");
             if (r.Zoom == null) Linha(r.VelocidadeZoom > 0 ? "⚠️ Zoom: tem comando, mas a câmera não informa o valor." : "❌ Zoom: esta câmera não tem zoom por esta conexão.");
             else
@@ -106,6 +110,32 @@ namespace ControlePTZ.Motor
             }
             _mov.Parar(_agora);
             yield return 900;
+        }
+
+        /// <summary>Quem anda por posição anda em passos. Aqui cada um dos outros comandos tem sua vez, e o que funcionar fica valendo.</summary>
+        private IEnumerable<int> ProcurarSemParar(bool zoom)
+        {
+            bool Falta() => zoom ? _mov.FaltaTentarZoom : _mov.FaltaTentarGiro;
+            if (!Falta()) yield break;
+            Recursos r = _camera.Recursos;
+            bool lados = r.Pan != null && r.VelocidadePan > 0;
+            double forca = zoom ? 0.5 : 0.5 * SentidoLivre(lados ? Eixo.Pan : Eixo.Tilt);
+            _mov.ComPressa = true;
+            for (int vez = 0; vez < 14 && Falta(); vez++, forca = -forca)
+            {
+                for (int t = 0; t < 1900 && Falta(); t += 100)
+                {
+                    _mov.Mover(zoom || !lados ? 0 : forca, zoom || lados ? 0 : forca, zoom ? forca : 0, _agora);
+                    yield return 100;
+                }
+                _mov.Parar(_agora);
+                yield return 700;
+            }
+            _mov.ComPressa = false;
+            string nome = zoom ? "Zoom sem parar" : "Giro sem parar", comando = zoom ? _mov.ZoomQueAnda : _mov.GiroQueAnda;
+            if (comando == null) yield break;
+            if (comando != Movimentador.Nenhum) Linha($"✅ {nome}: funciona ({comando}).");
+            else Linha($"⚠️ {nome}: a câmera não obedeceu a nenhum dos comandos. {(zoom ? "O zoom vai de valor em valor." : "As setas andam em passos curtos. Pelo cabo de rede (VISCA) o giro é contínuo.")}");
         }
 
         /// <summary>Para onde há espaço: perto do fim do curso, a câmera não teria como andar.</summary>

@@ -10,7 +10,7 @@ A câmera pode estar ligada por USB (padrão UVC), pela rede ou por cabo serial 
 
 O teclado, as cenas e o painel foram testados com uma câmera simulada. O USB foi testado com uma webcam comum, que aceita brilho e contraste mas não se move. O VISCA e a ligação com o OBS foram testados com programas que imitam a câmera e o servidor do OBS 33.
 
-O primeiro uso em uma câmera PTZ foi na HCSTVCON HC-HK10UH, por USB, com o OBS transmitindo. O zoom funcionou. Ela aceita o comando de girar e não sai do lugar, então o programa passa a mandar a posição, e assim as setas para os lados funcionaram. Com a seta segurada, o movimento sai em lances: um vídeo da tela mostrou que ela trata cada posição como um movimento completo, com arranque e freada, e leva perto de 0,28 segundo em cada um.
+O primeiro uso em uma câmera PTZ foi na HCSTVCON HC-HK10UH, por USB, com o OBS transmitindo. O zoom funcionou. Ela aceita o comando de girar e não sai do lugar, então o programa passa a mandar a posição, e assim as setas para os lados funcionaram. Com a seta segurada, o movimento saía em lances: um vídeo da tela mostrou que ela trata cada posição como um movimento completo, com arranque e freada. A 1.2.0 procura um comando que gire sem parar e, se não achar, anda em passos curtos. Isso ainda não foi testado nela.
 
 O botão "Testar…" mexe em cada função e mostra o que a câmera obedeceu.
 
@@ -47,6 +47,8 @@ Combinações com Ctrl, Alt ou a tecla Windows continuam indo para os outros pro
 Se as setas saírem ao contrário, como em uma câmera presa de cabeça para baixo, clique no nome da câmera e use os botões ⇄ e ⇅.
 
 O programa guarda como cada câmera anda, para a seta responder no primeiro toque. Se um dia o movimento ficar aos trancos, clique no nome da câmera e escolha ela de novo na lista, que ele descobre outra vez.
+
+Há câmera que aceita o comando comum de girar e não sai do lugar. Nela, o teste experimenta os outros comandos e fica com o que fizer a câmera girar, ou dar zoom, sem parar. Sem o teste, o programa experimenta um por vez quando uma seta ou o zoom fica apertado por mais de 0,7 segundo, e a câmera dá uma parada curta a cada tentativa. Por isso vale fazer o teste antes, fora do ar.
 
 ## Troca de cena com a imagem parada
 
