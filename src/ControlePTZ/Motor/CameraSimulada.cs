@@ -69,6 +69,7 @@ namespace ControlePTZ.Motor
             return (int)Math.Round(De(eixo).Onde);
         }
 
+        public bool OutroJeito(bool porPosicao) => false;
         public void FocoAutomatico(bool ligado) => _focoAutomatico = ligado;
         public bool? LerFocoAutomatico() => _focoAutomatico;
         public void Ajustar(Ajuste ajuste, int valor) => _ajustes[ajuste] = Recursos.FaixaDe(ajuste).Ajustar(valor);

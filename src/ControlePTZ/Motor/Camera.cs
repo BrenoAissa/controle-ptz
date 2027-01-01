@@ -60,6 +60,11 @@ namespace ControlePTZ.Motor
         /// <summary>Vai para um valor dentro da faixa do eixo. No foco, desliga o automático.</summary>
         void Apontar(Eixo eixo, int valor);
         int? Ler(Eixo eixo);
+        /// <summary>
+        /// Chamado quando a câmera aceita a ordem e não sai do lugar: passa a usar outro comando para a mesma coisa.
+        /// Falso quando não há mais nenhum; aí volta ao primeiro.
+        /// </summary>
+        bool OutroJeito(bool porPosicao);
         void FocoAutomatico(bool ligado);
         bool? LerFocoAutomatico();
         void Ajustar(Ajuste ajuste, int valor);

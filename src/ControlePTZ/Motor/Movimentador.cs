@@ -29,17 +29,34 @@ namespace ControlePTZ.Motor
         private const double PassoDoScroll = 1.07;
         private const int ZoomRecente = 1500;
 
+        /// <summary>
+        /// Quanto é preciso mandar andar antes de estranhar que a posição não mudou. O esforço é a fração da
+        /// velocidade máxima ao quadrado, vezes os segundos: devagar, a câmera demora a completar um grau.
+        /// </summary>
+        private const double TempoParaDuvidar = 0.6, EsforcoParaDuvidar = 0.05, PassosParaDuvidar = 3;
+        private const int EsperaDaDuvida = 250, EsperaAoSoltar = 700;
+        /// <summary>Depois de tantas vezes vendo a câmera andar, não se confere mais.</summary>
+        private const int ProvasQueBastam = 3;
+        /// <summary>Interrompida no meio de uma cena, a câmera ainda pode estar terminando o caminho.</summary>
+        private const int RestoDaViagem = 4000;
+
         private sealed class EixoMovel
         {
             public Eixo Eixo;
             public double Intencao;
             public long Desde;
             public int Enviado;
-            public bool Reenviar;
             public double Alvo;
             public int? AlvoEnviado;
-            public int? Partida;
-            public int Sentido;
+
+            /// <summary>Última posição lida, e o que se mandou andar desde então.</summary>
+            public int? Marco;
+            public double Esforco, Tempo;
+            public int Provas;
+
+            public bool FaltaProva => Provas < ProvasQueBastam && Marco != null && Esforco > 0;
+            public bool JaDeviaTerAndado => FaltaProva && Esforco >= EsforcoParaDuvidar && Tempo >= TempoParaDuvidar;
+            public void Zerar(int? marco) { Marco = marco; Esforco = Tempo = 0; }
         }
 
         private sealed class Viagem
@@ -61,11 +78,15 @@ namespace ControlePTZ.Motor
         private int _nivelZoom;
         private long _pulsoZoomAte;
         private int _pulsoZoomSentido;
-        private long _validade, _proximo, _repetirEm, _ultimoTick, _comecouAAndar, _conferirEm, _vigiarEm;
+        private long _validade, _proximo, _repetirEm, _ultimoTick, _conferirEm, _vigiarEm, _provasDesde;
         private long _andouEm = Nunca;
         private double _fatorZoom = 1;
-        private int _vez, _semNoticia;
-        private bool _posicaoConfiavel, _mudouDeSentido;
+        private int _vez, _releituras;
+        /// <summary>Parou no meio do toque para ver se a câmera saiu do lugar.</summary>
+        private bool _emDuvida;
+        private bool _marcado, _giroFalhou, _posicaoFalhou;
+        /// <summary>A posição lida com a câmera andando muda junto com ela; em algumas, só muda depois de parar.</summary>
+        private bool _contaAndando, _soContaParada;
         private int? _vigiaPan, _vigiaTilt;
         private int _insistencias;
 
@@ -73,8 +94,16 @@ namespace ControlePTZ.Motor
 
         public bool Movendo => _pan.Intencao != 0 || _tilt.Intencao != 0 || _zoom != 0;
 
-        /// <summary>A câmera anda por velocidade mas não conta onde parou; os presets só ficam certos andando por posição.</summary>
+        /// <summary>
+        /// A câmera tem comando de girar, mas a posição não muda com ele: as setas passam a mandar "vá para tal posição".
+        /// </summary>
         public bool PorPosicao { get; private set; }
+
+        /// <summary>A câmera aceitou as ordens de todos os jeitos e não saiu do lugar.</summary>
+        public bool Desobedeceu { get; private set; }
+
+        /// <summary>O jeito que já funcionou com esta câmera em outro dia.</summary>
+        public void Preferir(bool porPosicao) => PorPosicao = porPosicao && (FaixaDe(Eixo.Pan) != null || FaixaDe(Eixo.Tilt) != null);
 
         public bool Viajando => _viagem != null;
 
@@ -90,6 +119,7 @@ namespace ControlePTZ.Motor
                 return;
             }
 
+            if (_viagem != null) EsquecerMarcos(agora + RestoDaViagem);
             _viagem = null;
             _validade = agora + SemConfirmacao;
             bool andava = _pan.Intencao != 0 || _tilt.Intencao != 0;
@@ -138,7 +168,8 @@ namespace ControlePTZ.Motor
         public void Entregar(long agora)
         {
             if (Movendo || Viajando) Parar(agora);
-            _repetirEm = _vigiarEm = _conferirEm = 0;
+            _repetirEm = _vigiarEm = 0;
+            EsquecerMarcos(agora + RestoDaViagem);
             _andouEm = Nunca;
         }
 
@@ -175,8 +206,8 @@ namespace ControlePTZ.Motor
         {
             if (Movendo) Parar(agora);
             _repetirEm = 0;
-            _conferirEm = 0;
             _vigiarEm = 0;
+            EsquecerMarcos(0);
             _zoomQuando = Nunca;
 
             var viagem = new Viagem { Limite = agora + 25000 };
@@ -200,10 +231,12 @@ namespace ControlePTZ.Motor
                 MandarParada(agora);
             }
             if (_vigiarEm != 0 && agora >= _vigiarEm) VigiarParada(agora);
-            if (_conferirEm != 0 && agora >= _conferirEm) ConferirSeInformaPosicao();
+            if (_conferirEm != 0 && agora >= _conferirEm) ConferirParada(agora);
 
+            SomarEsforco(segundos, agora);
             AvancarAlvos(segundos, agora);
             if (agora < _proximo) return;
+            if (ConferirAndando(agora)) return;
 
             if (_viagem != null && _viagem.Fila.Count > 0) { AvancarViagem(agora); return; }
             for (int i = 0; i < 3; i++)
@@ -239,47 +272,196 @@ namespace ControlePTZ.Motor
         private void ComecarAAndar(long agora)
         {
             _repetirEm = 0;
-            _conferirEm = 0;
             _vigiarEm = 0;
-            _comecouAAndar = agora;
-            _mudouDeSentido = false;
+            if (!_emDuvida) _conferirEm = 0;
+            _marcado = false;
+            Desobedeceu = false;
             _fatorZoom = CalcularFatorZoom(agora);
             foreach (EixoMovel eixo in new[] { _pan, _tilt })
             {
-                eixo.Sentido = 0;
-                eixo.Partida = null;
                 eixo.AlvoEnviado = null;
-                if (FaixaDe(eixo.Eixo) == null) continue;
-                bool porVelocidade = PorVelocidade(eixo.Eixo);
-                if (porVelocidade && _posicaoConfiavel) continue;
-                eixo.Partida = _camera.Ler(eixo.Eixo);
-                if (porVelocidade) continue;
-                eixo.Alvo = eixo.Partida ?? FaixaDe(eixo.Eixo).Padrao;
-                eixo.AlvoEnviado = FaixaDe(eixo.Eixo).Ajustar(eixo.Alvo);
+                if (!PorVelocidade(eixo.Eixo)) PartirDeOndeEsta(eixo);
             }
+        }
+
+        private void PartirDeOndeEsta(EixoMovel eixo)
+        {
+            Faixa faixa = FaixaDe(eixo.Eixo);
+            if (faixa == null) return;
+            eixo.Alvo = _camera.Ler(eixo.Eixo) ?? faixa.Padrao;
+            eixo.AlvoEnviado = faixa.Ajustar(eixo.Alvo);
         }
 
         private void MudarIntencao(EixoMovel eixo, double valor, long agora)
         {
-            if (valor != 0)
-            {
-                int sentido = Math.Sign(valor);
-                if (eixo.Sentido != 0 && eixo.Sentido != sentido) _mudouDeSentido = true;
-                if (Math.Sign(eixo.Intencao) != sentido) eixo.Desde = agora;
-                eixo.Sentido = sentido;
-            }
+            double antes = eixo.Intencao;
+            bool virou = Math.Sign(antes) != Math.Sign(valor);
+            bool vinhaFirme = antes != 0 && agora - eixo.Desde >= 500;
+            if (virou && valor != 0) eixo.Desde = agora;
             eixo.Intencao = valor;
+            if (virou && vinhaFirme) Frear(eixo, antes, agora);
         }
 
         private void PararEixos(long agora)
         {
-            bool andava = _pan.Intencao != 0 || _tilt.Intencao != 0;
+            double pan = _pan.Intencao, tilt = _tilt.Intencao;
+            bool andava = pan != 0 || tilt != 0;
             _pan.Intencao = _tilt.Intencao = 0;
-            if (andava && !_posicaoConfiavel && !PorPosicao && !_mudouDeSentido && agora - _comecouAAndar >= 300)
-                _conferirEm = agora + 700;
-            if (andava) Vigiar(agora);
+            if (andava)
+            {
+                if (!_emDuvida && (_pan.FaltaProva || _tilt.FaltaProva)) { _conferirEm = agora + EsperaAoSoltar; _releituras = 0; }
+                Vigiar(agora);
+            }
             _repetirEm = agora + RepetirParada;
             MandarParada(agora);
+            Frear(_pan, pan, agora);
+            Frear(_tilt, tilt, agora);
+        }
+
+        /// <summary>
+        /// Andando por posição, uma câmera lenta fica para trás do destino e continuaria muito depois do dedo sair.
+        /// Só vale para quem conta a posição enquanto anda: nas outras, a leitura é velha e a câmera voltaria.
+        /// </summary>
+        private void Frear(EixoMovel eixo, double intencao, long agora)
+        {
+            Faixa faixa = FaixaDe(eixo.Eixo);
+            if (intencao == 0 || !_contaAndando || faixa == null || eixo.AlvoEnviado == null || PorVelocidade(eixo.Eixo)) return;
+            int? onde = _camera.Ler(eixo.Eixo);
+            if (onde == null) return;
+            int falta = eixo.AlvoEnviado.Value - onde.Value;
+            if (Math.Abs(falta) <= 3 * Math.Max(1, faixa.Passo) + 0.7 * Math.Abs(intencao) * PorSegundo(faixa)) return;
+            int alvo = faixa.Ajustar(onde.Value + Math.Sign(falta) * Math.Max(1, faixa.Passo));
+            Contar(agora, () => _camera.Apontar(eixo.Eixo, alvo));
+            eixo.Alvo = alvo;
+            eixo.AlvoEnviado = alvo;
+        }
+
+        // ---------- a câmera saiu do lugar? ----------
+
+        /// <summary>Há câmera que aceita a ordem de girar sem erro e fica parada. Só a posição que ela informa mostra isso.</summary>
+        private void SomarEsforco(double segundos, long agora)
+        {
+            if (_emDuvida || agora < _provasDesde || (_pan.Intencao == 0 && _tilt.Intencao == 0)) return;
+            if (!_marcado) Marcar();
+            foreach (EixoMovel eixo in new[] { _pan, _tilt })
+            {
+                if (eixo.Marco == null || eixo.Provas >= ProvasQueBastam) continue;
+                Faixa faixa = FaixaDe(eixo.Eixo);
+                bool gira = PorVelocidade(eixo.Eixo);
+                double sentido = gira ? eixo.Enviado : eixo.Intencao;
+                int folga = Math.Max(1, faixa.Passo);
+                bool noLimite = sentido > 0 ? eixo.Marco >= faixa.Max - folga : eixo.Marco <= faixa.Min + folga;
+                if (sentido == 0 || noLimite) continue;
+                eixo.Tempo += segundos;
+                if (gira)
+                {
+                    double parte = eixo.Enviado / (double)Velocidade(eixo.Eixo);
+                    eixo.Esforco += parte * parte * segundos;
+                }
+                else if (eixo.AlvoEnviado != null)
+                    eixo.Esforco = Math.Abs(eixo.AlvoEnviado.Value - eixo.Marco.Value) / (PassosParaDuvidar * folga) * EsforcoParaDuvidar;
+            }
+        }
+
+        /// <summary>Lê de onde cada eixo sai. Se ele mudou desde a última leitura, é porque andou.</summary>
+        private void Marcar()
+        {
+            _marcado = true;
+            foreach (EixoMovel eixo in new[] { _pan, _tilt })
+            {
+                if (eixo.Provas >= ProvasQueBastam || FaixaDe(eixo.Eixo) == null) continue;
+                int? onde = _camera.Ler(eixo.Eixo);
+                if (eixo.FaltaProva && onde != null && onde != eixo.Marco) Provar(eixo, onde);
+                else if (onde != eixo.Marco) eixo.Zerar(onde);
+            }
+        }
+
+        private void Provar(EixoMovel eixo, int? onde)
+        {
+            eixo.Provas++;
+            eixo.Zerar(onde);
+            Desobedeceu = false;
+        }
+
+        private void EsquecerMarcos(long provasDesde)
+        {
+            _pan.Zerar(null);
+            _tilt.Zerar(null);
+            _emDuvida = _marcado = false;
+            _conferirEm = 0;
+            _provasDesde = provasDesde;
+        }
+
+        /// <returns>Verdadeiro quando usou a vez para conversar com a câmera.</returns>
+        private bool ConferirAndando(long agora)
+        {
+            if (_emDuvida || _soContaParada || !(_pan.JaDeviaTerAndado || _tilt.JaDeviaTerAndado)) return false;
+            bool parada = false;
+            Contar(agora, () =>
+            {
+                foreach (EixoMovel eixo in new[] { _pan, _tilt })
+                {
+                    if (!eixo.JaDeviaTerAndado) continue;
+                    int? onde = _camera.Ler(eixo.Eixo);
+                    if (onde == null) eixo.Zerar(null);
+                    else if (onde == eixo.Marco) parada = true;
+                    else { _contaAndando = true; Provar(eixo, onde); }
+                }
+            });
+            if (!parada) return true;
+            _emDuvida = true;
+            _releituras = 0;
+            _conferirEm = agora + EsperaDaDuvida;
+            MandarParada(agora);
+            return true;
+        }
+
+        /// <summary>Com a câmera parada há um instante, a posição que ela informa é a de verdade.</summary>
+        private void ConferirParada(long agora)
+        {
+            _conferirEm = 0;
+            bool continuaParada = false;
+            foreach (EixoMovel eixo in new[] { _pan, _tilt })
+            {
+                if (!eixo.FaltaProva) continue;
+                int? onde = _camera.Ler(eixo.Eixo);
+                if (onde == null) eixo.Zerar(null);
+                else if (onde != eixo.Marco) { _soContaParada |= _emDuvida; Provar(eixo, onde); }
+                else continuaParada |= eixo.JaDeviaTerAndado;
+            }
+            if (continuaParada && _releituras++ == 0) { _conferirEm = agora + EsperaDaDuvida; return; }
+            if (continuaParada) TrocarDeJeito(agora);
+            else Retomar(agora);
+        }
+
+        private void Retomar(long agora)
+        {
+            _emDuvida = false;
+            _pan.Desde = _tilt.Desde = agora;
+        }
+
+        /// <summary>Primeiro por posição, que é como o zoom e as cenas andam. Se nem isso mover a câmera, os outros comandos do driver.</summary>
+        private void TrocarDeJeito(long agora)
+        {
+            bool temGiro = Velocidade(Eixo.Pan) > 0 || Velocidade(Eixo.Tilt) > 0;
+            if (temGiro && !PorPosicao) _giroFalhou = true;
+            else _posicaoFalhou = !_camera.OutroJeito(porPosicao: true);
+
+            if (!_posicaoFalhou) PorPosicao = true;
+            else if (temGiro && (!_giroFalhou || _camera.OutroJeito(porPosicao: false))) PorPosicao = _giroFalhou = false;
+            else
+            {
+                PorPosicao = _giroFalhou = _posicaoFalhou = false;
+                Desobedeceu = true;
+            }
+
+            foreach (EixoMovel eixo in new[] { _pan, _tilt })
+            {
+                eixo.Provas = 0;
+                eixo.Zerar(eixo.Marco);
+                if (!PorVelocidade(eixo.Eixo)) PartirDeOndeEsta(eixo);
+            }
+            Retomar(agora);
         }
 
         private bool PodeVigiar => (PorVelocidade(Eixo.Pan) && FaixaDe(Eixo.Pan) != null) || (PorVelocidade(Eixo.Tilt) && FaixaDe(Eixo.Tilt) != null);
@@ -321,7 +503,6 @@ namespace ControlePTZ.Motor
                 {
                     Contar(agora, () => _camera.Girar(eixo.Eixo, 0));
                     eixo.Enviado = 0;
-                    eixo.Reenviar = false;
                 }
                 catch (Exception e)
                 {
@@ -334,13 +515,13 @@ namespace ControlePTZ.Motor
 
         private bool Andar(EixoMovel eixo, EixoMovel outro, long agora)
         {
+            if (_emDuvida) return false;
             if (!PorVelocidade(eixo.Eixo)) return AndarPorPosicao(eixo, agora);
 
             int nivel = Nivel(eixo, agora);
-            if (nivel == eixo.Enviado && !eixo.Reenviar) return false;
+            if (nivel == eixo.Enviado) return false;
             Contar(agora, () => _camera.Girar(eixo.Eixo, nivel));
             eixo.Enviado = nivel;
-            eixo.Reenviar = false;
 
             // No USB, pan e tilt são um controle só: frear um eixo pode frear o outro junto.
             if (nivel == 0 && outro.Intencao != 0 && PorVelocidade(outro.Eixo))
@@ -348,7 +529,6 @@ namespace ControlePTZ.Motor
                 int nivelOutro = Nivel(outro, agora);
                 Contar(agora, () => _camera.Girar(outro.Eixo, nivelOutro));
                 outro.Enviado = nivelOutro;
-                outro.Reenviar = false;
             }
             return true;
         }
@@ -378,25 +558,6 @@ namespace ControlePTZ.Motor
             Contar(agora, () => _camera.Apontar(eixo.Eixo, alvo));
             eixo.AlvoEnviado = alvo;
             return true;
-        }
-
-        private void ConferirSeInformaPosicao()
-        {
-            _conferirEm = 0;
-            bool mudou = false, deveriaMudar = false;
-            foreach (EixoMovel eixo in new[] { _pan, _tilt })
-            {
-                Faixa faixa = FaixaDe(eixo.Eixo);
-                if (faixa == null || eixo.Sentido == 0 || eixo.Partida == null) continue;
-                int? agoraEm = _camera.Ler(eixo.Eixo);
-                if (agoraEm == null) continue;
-                if (agoraEm != eixo.Partida) mudou = true;
-                int folga = Math.Max(1, faixa.Passo);
-                bool noLimite = eixo.Sentido > 0 ? eixo.Partida >= faixa.Max - folga : eixo.Partida <= faixa.Min + folga;
-                if (!noLimite) deveriaMudar = true;
-            }
-            if (mudou) { _posicaoConfiavel = true; _semNoticia = 0; }
-            else if (deveriaMudar && ++_semNoticia >= 2) PorPosicao = true;
         }
 
         // ---------- zoom ----------
@@ -498,11 +659,12 @@ namespace ControlePTZ.Motor
             foreach (EixoMovel eixo in new[] { _pan, _tilt })
             {
                 Faixa faixa = FaixaDe(eixo.Eixo);
-                if (faixa == null || eixo.Intencao == 0 || PorVelocidade(eixo.Eixo)) continue;
-                double porSegundo = (faixa.Max - faixa.Min) * 0.18 * _fatorZoom;
-                eixo.Alvo = Math.Max(faixa.Min, Math.Min(faixa.Max, eixo.Alvo + eixo.Intencao * porSegundo * segundos));
+                if (_emDuvida || faixa == null || eixo.Intencao == 0 || PorVelocidade(eixo.Eixo)) continue;
+                eixo.Alvo = Math.Max(faixa.Min, Math.Min(faixa.Max, eixo.Alvo + eixo.Intencao * PorSegundo(faixa) * segundos));
             }
         }
+
+        private double PorSegundo(Faixa faixa) => (faixa.Max - faixa.Min) * 0.18 * _fatorZoom;
 
         // ---------- viagem até um preset ----------
 

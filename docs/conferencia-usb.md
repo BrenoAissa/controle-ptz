@@ -2,7 +2,7 @@
 
 O Controle PTZ move a câmera pelos controles UVC do driver de vídeo do Windows. Em 31 de dezembro de 2026, esse trecho foi comparado com oito projetos públicos que já fazem o mesmo. O código daqui foi escrito do zero, sem copiar trechos deles.
 
-A comparação não substitui o teste na câmera. A HCSTVCON HC-HK10UH, para a qual o programa foi feito, ainda não passou por ele.
+A comparação não substitui o teste na câmera. Na HCSTVCON HC-HK10UH, para a qual o programa foi feito, o zoom funcionou por USB com o OBS aberto e as setas da versão 1.0.0 não moveram a câmera. A 1.0.1 passa a andar por posição quando o comando de girar é aceito e a câmera não sai do lugar. Falta confirmar isso nela.
 
 ## Ponto a ponto
 

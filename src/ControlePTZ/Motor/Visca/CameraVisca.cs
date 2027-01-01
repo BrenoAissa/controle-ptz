@@ -141,6 +141,8 @@ namespace ControlePTZ.Motor.Visca
             _linha.Mandar(0x81, 0x01, 0x06, 0x04, 0xFF);
         }
 
+        public bool OutroJeito(bool porPosicao) => false;
+
         public void InsistirParada()
         {
             _pan = _tilt = 0;

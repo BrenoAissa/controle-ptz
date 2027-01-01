@@ -34,6 +34,7 @@ namespace ControlePTZ.Testes
             Dentro.Apontar(eixo, valor);
         }
         public virtual int? Ler(Eixo eixo) => Dentro.Ler(eixo);
+        public virtual bool OutroJeito(bool porPosicao) => Dentro.OutroJeito(porPosicao);
         public void FocoAutomatico(bool ligado) => Dentro.FocoAutomatico(ligado);
         public bool? LerFocoAutomatico() => Dentro.LerFocoAutomatico();
         public void Ajustar(Ajuste ajuste, int valor) => Dentro.Ajustar(ajuste, valor);
@@ -107,6 +108,66 @@ namespace ControlePTZ.Testes
             Dentro.Girar(Eixo.Pan, 0);
             Dentro.Girar(Eixo.Tilt, 0);
         }
+    }
+
+    /// <summary>
+    /// Aceita a ordem de girar sem erro e não sai do lugar. Só obedece "vá para tal posição".
+    /// Foi o que a câmera da igreja mostrou em 31/12/2026, e o que outras fazem desde o Windows 11 24H2.
+    /// </summary>
+    internal sealed class IgnoraOGiro : Gravadora
+    {
+        public IgnoraOGiro(ICamera dentro, Func<long> agora) : base(dentro, agora) { }
+        /// <summary>Nem por posição ela anda.</summary>
+        public bool NemPorPosicao;
+        public override void Girar(Eixo eixo, int velocidade) => Comandos.Add(new Comando { Hora = Agora(), Tipo = "girar", Eixo = eixo, Valor = velocidade });
+        public override void Apontar(Eixo eixo, int valor)
+        {
+            if (!NemPorPosicao || eixo == Eixo.Zoom) { base.Apontar(eixo, valor); return; }
+            Comandos.Add(new Comando { Hora = Agora(), Tipo = "apontar", Eixo = eixo, Valor = valor });
+        }
+    }
+
+    /// <summary>Ignora o giro e vai até a posição a 8 graus por segundo, bem menos do que a seta pede.</summary>
+    internal sealed class ViajaDevagar : Gravadora
+    {
+        private double _pan;
+        private int _destino;
+        private long _visto;
+        public ViajaDevagar(ICamera dentro, Func<long> agora) : base(dentro, agora) { }
+        public override void Girar(Eixo eixo, int velocidade) { }
+        public override void Apontar(Eixo eixo, int valor)
+        {
+            if (eixo != Eixo.Pan) { base.Apontar(eixo, valor); return; }
+            Andar();
+            _destino = valor;
+        }
+        public override int? Ler(Eixo eixo)
+        {
+            if (eixo != Eixo.Pan) return base.Ler(eixo);
+            Andar();
+            return (int)Math.Round(_pan);
+        }
+        private void Andar()
+        {
+            double passo = (Agora() - _visto) * 0.008, falta = _destino - _pan;
+            _visto = Agora();
+            _pan += Math.Abs(falta) <= passo ? falta : Math.Sign(falta) * passo;
+        }
+    }
+
+    /// <summary>Gira de verdade, mas só conta onde está depois de parar.</summary>
+    internal sealed class ContaDepoisDeParar : Gravadora
+    {
+        private readonly Dictionary<Eixo, int> _contado = new Dictionary<Eixo, int>();
+        private readonly HashSet<Eixo> _girando = new HashSet<Eixo>();
+        public ContaDepoisDeParar(ICamera dentro, Func<long> agora) : base(dentro, agora) { }
+        public override void Girar(Eixo eixo, int velocidade)
+        {
+            _contado[eixo] = Dentro.Ler(eixo).Value;
+            if (velocidade == 0) _girando.Remove(eixo); else _girando.Add(eixo);
+            base.Girar(eixo, velocidade);
+        }
+        public override int? Ler(Eixo eixo) => _girando.Contains(eixo) ? _contado[eixo] : base.Ler(eixo);
     }
 
     internal sealed class ComRecursos : Gravadora
@@ -402,6 +463,99 @@ namespace ControlePTZ.Testes
             b.Camera.Comandos.Clear();
             b.Segurar(0.35, 0, 0, 900);
             Assert.NotEmpty(b.Camera.Destinos(Eixo.Pan));
+            Assert.Empty(b.Camera.Giros(Eixo.Pan));
+        }
+
+        [Theory]
+        [InlineData(1.0)]
+        [InlineData(0.35)]
+        [InlineData(0.2)]  // velocidade normal com o zoom pela metade
+        public void Camera_que_ignora_o_giro_anda_por_posicao_no_mesmo_toque(double x)
+        {
+            var b = new Bancada((c, t) => new IgnoraOGiro(c, t));
+            b.Segurar(x, 0, 0, 2500);
+            Assert.True(b.Motor.PorPosicao);
+            Assert.True(b.Pan >= 5, $"pan {b.Pan}");
+        }
+
+        [Fact]
+        public void Arrastar_o_circulo_tambem_descobre_a_camera_que_ignora_o_giro()
+        {
+            var b = new Bancada((c, t) => new IgnoraOGiro(c, t));
+            for (int i = 0; i < 25; i++) b.Segurar(0.35, i % 2 == 0 ? 0.04 : -0.04, 0, 100); // a mão treme para cima e para baixo
+            Assert.True(b.Pan >= 5, $"pan {b.Pan}");
+        }
+
+        [Fact]
+        public void Toques_curtos_tambem_descobrem_a_camera_que_ignora_o_giro()
+        {
+            var b = new Bancada((c, t) => new IgnoraOGiro(c, t));
+            for (int i = 0; i < 14; i++) { b.Segurar(0.35, 0, 0, 200); b.Soltar(); b.Esperar(200); }
+            b.Esperar(1000);
+            int antes = b.Pan;
+            b.Segurar(0.35, 0, 0, 600);
+            Assert.True(b.Pan >= antes + 4, $"de {antes} a {b.Pan}");
+        }
+
+        [Theory]
+        [InlineData(1.0)]
+        [InlineData(0.35)]
+        [InlineData(0.04)] // ajuste fino, com Shift
+        public void Camera_que_gira_de_verdade_nunca_e_interrompida(double x)
+        {
+            var b = new Bancada();
+            for (int i = 0; i < 3; i++) { b.Segurar(i % 2 == 0 ? x : -x, 0, 0, 2000); b.Soltar(); b.Esperar(1500); }
+            Assert.False(b.Motor.PorPosicao);
+            Assert.Empty(b.Camera.Destinos(Eixo.Pan));
+            Assert.Equal(6, b.Camera.Giros(Eixo.Pan).Count(c => c.Valor == 0)); // só as paradas de soltar: uma e a repetida, três vezes
+        }
+
+        [Fact]
+        public void Camera_que_so_conta_a_posicao_depois_de_parar_continua_girando()
+        {
+            var b = new Bancada((c, t) => new ContaDepoisDeParar(c, t));
+            b.Segurar(0.35, 0, 0, 2500);
+            Assert.False(b.Motor.PorPosicao);
+            b.Soltar();
+            b.Esperar(1500);
+
+            b.Camera.Comandos.Clear();
+            b.Segurar(0.35, 0, 0, 2500);
+            Assert.DoesNotContain(b.Camera.Giros(Eixo.Pan), c => c.Valor == 0); // já se sabe que ela gira: nada de parar no meio
+            Assert.Empty(b.Camera.Destinos(Eixo.Pan));
+        }
+
+        [Fact]
+        public void Camera_que_nao_obedece_de_jeito_nenhum_e_denunciada()
+        {
+            var b = new Bancada((c, t) => new IgnoraOGiro(c, t) { NemPorPosicao = true });
+            Assert.False(b.Motor.Desobedeceu);
+            b.Segurar(0.35, 0, 0, 4000);
+            Assert.True(b.Motor.Desobedeceu);
+            b.Soltar();
+            b.Esperar(1000);
+            Assert.Equal(0, b.Pan);
+        }
+
+        [Fact]
+        public void Soltar_a_seta_para_mesmo_quando_a_camera_anda_atras_do_destino()
+        {
+            var b = new Bancada((c, t) => new ViajaDevagar(c, t));
+            b.Segurar(1, 0, 0, 3500);
+            int aoSoltar = b.Pan;
+            Assert.True(aoSoltar >= 5, $"pan {aoSoltar}");
+            b.Soltar();
+            b.Esperar(3000);
+            Assert.InRange(b.Pan, aoSoltar - 2, aoSoltar + 3);
+        }
+
+        [Fact]
+        public void Quem_ja_sabe_que_a_camera_ignora_o_giro_anda_por_posicao_desde_o_primeiro_toque()
+        {
+            var b = new Bancada((c, t) => new IgnoraOGiro(c, t));
+            b.Motor.Preferir(porPosicao: true);
+            b.Segurar(0.35, 0, 0, 500);
+            Assert.True(b.Pan >= 4, $"pan {b.Pan}");
             Assert.Empty(b.Camera.Giros(Eixo.Pan));
         }
 

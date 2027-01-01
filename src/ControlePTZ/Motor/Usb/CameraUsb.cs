@@ -136,6 +136,8 @@ namespace ControlePTZ.Motor.Usb
             if (_velTilt != null) PararDeTodosOsJeitos(TiltRelativo);
         }
 
+        public bool OutroJeito(bool porPosicao) => false;
+
         public void Apontar(Eixo eixo, int valor) => Exigir(_driver.Definir(false, IdDe(eixo), valor, Manual), "posicionar");
 
         public int? Ler(Eixo eixo) => Recursos.FaixaDe(eixo) == null ? null : Ler(false, IdDe(eixo));
