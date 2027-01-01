@@ -47,7 +47,7 @@ namespace ControlePTZ.Windows
         private bool _prontaParaReceber;
         private string _pendente;
         private int _agendado, _quedas;
-        private bool _modo = true;
+        private volatile EstadoPainel _estado = new EstadoPainel { Modo = true };
         private LugarDaJanela _lugar;
         private bool _compacta;
 
@@ -256,14 +256,24 @@ namespace ControlePTZ.Windows
             await AbrirTela();
         }
 
-        private void AoMudar(EstadoPainel estado, string json)
+        internal void AoMudar(EstadoPainel estado, string json)
         {
+            _estado = estado;
             Interlocked.Exchange(ref _pendente, json);
-            _modo = estado.Modo;
-            bool compacta = estado.Compacto, fixa = estado.Fixa || compacta;
             if (Interlocked.Exchange(ref _agendado, 1) == 1 || !IsHandleCreated) { if (!IsHandleCreated) _agendado = 0; return; }
-            try { BeginInvoke((Action)(() => { _agendado = 0; Encolher(compacta); if (TopMost != fixa) TopMost = fixa; Mostrar(); })); }
+            try { BeginInvoke((Action)Atualizar); }
             catch (InvalidOperationException) { _agendado = 0; }
+        }
+
+        /// <summary>Vale o estado de agora, e não o que pediu a atualização: outros podem ter chegado com a janela ocupada.</summary>
+        private void Atualizar()
+        {
+            _agendado = 0;
+            EstadoPainel agora = _estado;
+            bool fixa = agora.Fixa || agora.Compacto;
+            Encolher(agora.Compacto);
+            if (TopMost != fixa) TopMost = fixa;
+            Mostrar();
         }
 
         private void Mostrar()
@@ -291,7 +301,7 @@ namespace ControlePTZ.Windows
                     _regente.Repetir();
                     break;
                 case "modo":
-                    if (_gancho == null) _regente.Postar(c => c.DefinirModo(!_modo));
+                    if (_gancho == null) _regente.Postar(c => c.DefinirModo(!_estado.Modo));
                     else if (!Nativo.ApertarNumLock()) _registro.Escrever("O Windows recusou o Num Lock do painel.");
                     break;
                 case "digitando":

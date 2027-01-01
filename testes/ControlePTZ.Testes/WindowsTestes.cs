@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Drawing;
+using System.Windows.Forms;
 using ControlePTZ.Nucleo;
 using ControlePTZ.Windows;
 using Xunit;
@@ -77,6 +78,24 @@ namespace ControlePTZ.Testes
                     Assert.Equal(new Rectangle(300, 200, 360, 280), janela.Bounds);
                     janela.Encolher(false);
                     Assert.Equal(grande, janela.Bounds);
+                }
+            }
+        }
+
+        [Fact]
+        public void Janela_ocupada_se_arruma_pelo_ultimo_estado()
+        {
+            using (var pasta = new PastaTemporaria())
+            {
+                var registro = new Registro(pasta.Caminho);
+                using (var janela = new Janela(new Regente(pasta.Caminho, registro), null, new Armazem(pasta.Caminho), registro, pasta.Caminho))
+                {
+                    Assert.NotEqual(System.IntPtr.Zero, janela.Handle);
+                    janela.AoMudar(new EstadoPainel { Compacto = true }, "{}");
+                    janela.AoMudar(new EstadoPainel(), "{}"); // chega antes de ela atender o primeiro
+                    Application.DoEvents();
+                    Assert.False(janela.TopMost);
+                    Assert.True(janela.Width > 340, janela.Bounds.ToString());
                 }
             }
         }
