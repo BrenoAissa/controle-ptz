@@ -33,7 +33,7 @@ A luz do Num Lock mostra de quem é o teclado. Acesa, o teclado numérico e as s
 | + e − do teclado numérico, ou a roda do mouse sobre o painel | Zoom |
 | Enter do teclado numérico | Centro, com o zoom aberto |
 | Vírgula do teclado numérico | Volta para onde a câmera estava antes |
-| * | Foco automático ou travado |
+| * | Foco automático ou fixo. Só esta tecla e o botão mudam o foco: trocar de cena ou dar zoom não mexe nele |
 
 Combinações com Ctrl, Alt ou a tecla Windows continuam indo para os outros programas.
 

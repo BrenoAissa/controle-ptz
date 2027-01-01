@@ -35,6 +35,10 @@ namespace ControlePTZ.Motor
         private Posicao _parada;
         private int? _zoomLido;
         private bool? _focoAuto;
+        /// <summary>O que a pessoa escolheu no botão do foco. Nulo enquanto ela não escolheu: vale o que a câmera disser.</summary>
+        private bool? _focoQuerido;
+        private int? _focoVisto;
+        private int _refixacoes;
         private bool _contraluz, _seguindo, _menu, _dormindo;
         /// <summary>A câmera já contou onde está. Ter o controle de posição não garante isso, e sem isso não há cena.</summary>
         private bool _sabeOnde;
@@ -130,6 +134,7 @@ namespace ControlePTZ.Motor
                 case "centro": Centro(r, agora); break;
                 case "ler":
                     Posicao guardada = LerPosicao();
+                    if (_focoQuerido != null) guardada.FocoAutomatico = _focoQuerido;
                     _emitir(new Evento { Tipo = "leitura", Id = p.Id, Posicao = guardada, Certo = true });
                     // O Windows conta a direção em graus inteiros. Indo até lá, a equipe vê na hora o quadro que vai se repetir.
                     _mov.Ir(guardada, agora);
@@ -150,7 +155,7 @@ namespace ControlePTZ.Motor
                 case "foco":
                     if (!r.FocoAutomatico) break;
                     _camera.FocoAutomatico(p.Liga);
-                    _focoAuto = p.Liga;
+                    EscolherFoco(p.Liga);
                     break;
                 case "focoPasso": FocarUmPasso(p.N, agora); break;
                 case "funcao": Funcao((Funcao)Enum.Parse(typeof(Funcao), p.Id), p.Liga, agora); break;
@@ -166,13 +171,14 @@ namespace ControlePTZ.Motor
         {
             _destino = id;
             _parada = destino;
-            if (destino.FocoAutomatico == true && _camera.Recursos.FocoAutomatico && _camera.LerFocoAutomatico() == false)
+            _refixacoes = 0;
+            // O foco só muda de modo no botão. Com ele fixo, a cena volta à distância gravada nela.
+            bool fixo = (_focoQuerido ?? _focoAuto) == false;
+            _mov.Ir(new Posicao
             {
-                _camera.FocoAutomatico(true);
-                _focoAuto = true;
-            }
-            if (destino.FocoAutomatico == false) _focoAuto = false;
-            _mov.Ir(destino, agora);
+                Pan = destino.Pan, Tilt = destino.Tilt, Zoom = destino.Zoom,
+                Foco = fixo ? destino.Foco : null, FocoAutomatico = destino.FocoAutomatico
+            }, agora);
         }
 
         private void Centro(Recursos r, long agora)
@@ -201,6 +207,7 @@ namespace ControlePTZ.Motor
             if (agora - _ultimoManual > MesmoGesto) Lembrar();
             _ultimoManual = agora;
             _parada = null;
+            _refixacoes = 0;
             _lerZoomEm = Math.Min(_lerZoomEm, agora + 200);
         }
 
@@ -288,7 +295,30 @@ namespace ControlePTZ.Motor
                 _pararFocoEm = agora + 150;
             }
             else return;
-            _focoAuto = false;
+            EscolherFoco(false);
+        }
+
+        private void EscolherFoco(bool automatico)
+        {
+            _focoQuerido = _focoAuto = automatico;
+            _focoVisto = null;
+            _refixacoes = 0;
+        }
+
+        /// <summary>
+        /// Há câmera que volta sozinha ao automático depois do zoom ou ao religar. Se a pessoa fixou o foco, ele é fixado de novo
+        /// assim que a distância se acalma. A câmera que não aceita é deixada em paz, e a tela mostra o que ela faz.
+        /// </summary>
+        private void ConferirFoco(Posicao lida, long agora)
+        {
+            if (lida.FocoAutomatico == null) return;
+            bool escapou = lida.FocoAutomatico == true && _focoQuerido == false && _teste == null && _refixacoes < 3;
+            _focoAuto = !escapou && lida.FocoAutomatico.Value;
+            if (!escapou) return;
+            _lerEm = agora + 600;
+            if (lida.Foco != _focoVisto) { _focoVisto = lida.Foco; return; }
+            _camera.FocoAutomatico(false);
+            _refixacoes++;
         }
 
         private void Reaplicar()
@@ -364,7 +394,9 @@ namespace ControlePTZ.Motor
                 _historico.Clear();
                 _ajustes.Clear();
                 _imagem = "padrao";
+                _focoQuerido = null;
             }
+            _refixacoes = 0;
             _camera = camera;
             _mov = new Movimentador(camera);
             _aberta = info;
@@ -485,7 +517,7 @@ namespace ControlePTZ.Motor
             _calada = _sabeOnde && !respondeu;
             _sabeOnde |= respondeu;
             _zoomLido = p.Zoom;
-            if (p.FocoAutomatico != null) _focoAuto = p.FocoAutomatico;
+            ConferirFoco(p, agora);
         }
 
         private Posicao LerPosicao()

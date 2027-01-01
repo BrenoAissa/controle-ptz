@@ -301,18 +301,118 @@ namespace ControlePTZ.Testes
             Assert.DoesNotContain(b.Eventos, e => e.Tipo == "chegou"); // o visor continua dizendo que gravou
         }
 
+        private static readonly Posicao ComFocoFixo = new Posicao { Pan = 10, Tilt = 0, Zoom = 800, Foco = 72, FocoAutomatico = false };
+
         [Fact]
-        public void Preset_com_foco_manual_devolve_a_distancia_do_foco()
+        public void Com_o_foco_fixo_a_cena_volta_a_distancia_gravada_nela()
         {
             BancadaMotor b = Conectada();
-            b.Pedir("ir", p => { p.Id = "5"; p.Posicao = new Posicao { Pan = 10, Tilt = 0, Zoom = 800, Foco = 72, FocoAutomatico = false }; });
+            b.Pedir("foco", p => p.Liga = false);
+            b.Pedir("ir", p => { p.Id = "5"; p.Posicao = ComFocoFixo; });
             b.Esperar(6000);
             Assert.False(b.Camera.LerFocoAutomatico());
             Assert.Equal(72, b.Camera.Ler(Eixo.Foco));
+        }
 
-            b.Ir("0", 0, 0, 100);
+        [Theory]
+        [InlineData("ir")]
+        [InlineData("voltar")]
+        [InlineData("centro")]
+        public void O_foco_fixo_so_volta_ao_automatico_no_botao(string caminho)
+        {
+            BancadaMotor b = Conectada();
+            b.Ir("1", 40, 10, 500); b.Esperar(6000); // cenas gravadas com o foco automático
+            b.Pedir("foco", p => p.Liga = false); b.Esperar(200);
+            b.Eventos.Clear();
+            if (caminho == "centro") b.Pedir("centro"); else b.Ir("2", -40, 0, 100);
+            b.Esperar(6000);
+            if (caminho == "voltar") { b.Pedir("voltar"); b.Esperar(6000); }
+
+            Assert.False(b.Camera.LerFocoAutomatico());
+            Assert.DoesNotContain(b.Eventos, e => e.Tipo == "estado" && e.Estado.FocoAuto != false);
+        }
+
+        [Fact]
+        public void O_foco_automatico_nao_vira_fixo_por_causa_da_cena()
+        {
+            BancadaMotor b = Conectada();
+            b.Pedir("ir", p => { p.Id = "5"; p.Posicao = ComFocoFixo; });
             b.Esperar(6000);
             Assert.True(b.Camera.LerFocoAutomatico());
+            Assert.True(b.Estado.FocoAuto);
+        }
+
+        /// <summary>Volta sozinha para o foco automático toda vez que a lente mexe.</summary>
+        private sealed class FocaSozinha : Gravadora
+        {
+            public FocaSozinha(ICamera dentro, Func<long> agora) : base(dentro, agora) { }
+            public bool NaoAceitaFixo;
+            public int Fixou;
+            public override void FocoAutomatico(bool ligado) { if (!ligado) Fixou++; base.FocoAutomatico(ligado || NaoAceitaFixo); }
+            public override void Apontar(Eixo eixo, int valor)
+            {
+                base.Apontar(eixo, valor);
+                if (eixo == Eixo.Zoom) base.FocoAutomatico(true);
+            }
+        }
+
+        private static BancadaMotor ComQueFocaSozinha(out Func<FocaSozinha> camera, bool naoAceitaFixo = false)
+        {
+            var b = new BancadaMotor(comPtz: false);
+            FocaSozinha atual = null;
+            b.Tomadas.Ligar("PTZ da igreja", "usb-1111-2222", () => atual = new FocaSozinha(b.Ptz(), () => b.Agora) { NaoAceitaFixo = naoAceitaFixo });
+            b.Pedir("abrir", p => p.Id = "auto");
+            b.Esperar(100);
+            camera = () => atual;
+            return b;
+        }
+
+        [Fact]
+        public void Se_a_camera_volta_sozinha_ao_automatico_o_foco_e_fixado_de_novo()
+        {
+            BancadaMotor b = ComQueFocaSozinha(out Func<FocaSozinha> camera);
+            b.Pedir("foco", p => p.Liga = false); b.Esperar(200);
+            b.Eventos.Clear();
+            for (int i = 0; i < 5; i++)
+            {
+                b.Pedir("zoom", p => p.N = 2);
+                b.Esperar(4000);
+                Assert.False(camera().LerFocoAutomatico());
+            }
+            Assert.DoesNotContain(b.Eventos, e => e.Tipo == "estado" && e.Estado.FocoAuto != false);
+        }
+
+        [Fact]
+        public void Camera_que_nao_aceita_o_foco_fixo_nao_e_importunada()
+        {
+            BancadaMotor b = ComQueFocaSozinha(out Func<FocaSozinha> camera, naoAceitaFixo: true);
+            b.Pedir("foco", p => p.Liga = false);
+            b.Esperar(60000);
+            Assert.InRange(camera().Fixou, 2, 5);
+            Assert.True(b.Estado.FocoAuto); // a tela mostra o que a câmera faz
+        }
+
+        [Fact]
+        public void O_foco_continua_fixo_quando_a_camera_cai_e_volta()
+        {
+            BancadaMotor b = ComQueFocaSozinha(out Func<FocaSozinha> camera);
+            b.Pedir("foco", p => p.Liga = false); b.Esperar(200);
+            Tomadas.Aparelho usb = b.Tomadas.Aparelhos.Single();
+            usb.Ligado = false; b.Esperar(4000);
+            usb.Ligado = true; b.Esperar(8000); // religada, ela acorda no automático
+            Assert.False(camera().LerFocoAutomatico());
+        }
+
+        [Fact]
+        public void Cena_gravada_com_o_foco_fixo_guarda_a_distancia()
+        {
+            BancadaMotor b = ComQueFocaSozinha(out _);
+            b.Pedir("focoPasso", p => p.N = 1); b.Esperar(300);
+            b.Pedir("zoom", p => p.N = 1);
+            b.Pedir("ler", p => p.Id = "gravar 5");
+            Posicao gravada = b.Eventos.Single(e => e.Tipo == "leitura").Posicao;
+            Assert.False(gravada.FocoAutomatico);
+            Assert.NotNull(gravada.Foco);
         }
 
         [Fact]

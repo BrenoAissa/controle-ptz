@@ -28,6 +28,9 @@ namespace ControlePTZ.Motor
         private const double SegundosDeZoomInteiro = 3.0;
         private const double PassoDoScroll = 1.07;
         private const int ZoomRecente = 1500;
+        /// <summary>De quanto em quanto tempo se olha a lente, por quanto tempo antes de confiar na conta, e a idade que a leitura pode ter.</summary>
+        private const int OlharLente = 150, LenteConhecida = 450;
+        private const double LeituraVelha = 0.5;
 
         /// <summary>
         /// Quanto é preciso mandar andar antes de estranhar que a posição não mudou. O esforço é a fração da
@@ -76,9 +79,13 @@ namespace ControlePTZ.Motor
         private readonly EixoMovel _pan = new EixoMovel { Eixo = Eixo.Pan };
         private readonly EixoMovel _tilt = new EixoMovel { Eixo = Eixo.Tilt };
         private Viagem _viagem;
-        private double _zoom, _alvoZoom, _zoomNoInicio;
+        private double _zoom, _alvoZoom;
         private int? _zoomEnviado;
         private long _zoomQuando = Nunca;
+        /// <summary>O que a lente mostrou neste toque: a primeira mudança, a última, e quando cada uma foi vista.</summary>
+        private int? _lenteLida;
+        private int _lenteDe;
+        private long _lenteDesde, _lenteAte, _olharEm;
         private int _nivelZoom;
         private long _pulsoZoomAte;
         private int _pulsoZoomSentido;
@@ -241,6 +248,7 @@ namespace ControlePTZ.Motor
             if (_conferirEm != 0 && agora >= _conferirEm) ConferirParada(agora);
 
             SomarEsforco(segundos, agora);
+            OlharALente(agora);
             AvancarAlvos(segundos, agora);
             if (agora < _proximo) return;
             if (ConferirAndando(agora)) return;
@@ -584,21 +592,41 @@ namespace ControlePTZ.Motor
 
         private void MudarZoom(double valor, long agora)
         {
-            if (_zoom == 0 && valor != 0)
+            double antes = _zoom;
+            if (antes == 0 && valor != 0)
             {
-                _alvoZoom = _zoomNoInicio = ZoomAtual(agora);
+                _alvoZoom = ZoomAtual(agora);
                 _zoomQuando = agora;
             }
-            if (_zoom != 0 && valor == 0)
+            if (Math.Sign(antes) != Math.Sign(valor))
             {
-                _zoom = 0;
-                CongelarZoom(agora);
+                if (valor == 0) { _zoom = 0; FrearZoom(antes, agora); }
+                _lenteLida = null;
+                _lenteDesde = _lenteAte = _olharEm = 0;
             }
             _zoom = valor;
         }
 
-        /// <summary>Se a lente ficou para trás do destino, ela para onde está em vez de continuar depois do dedo sair.</summary>
-        private void CongelarZoom(long agora)
+        private void OlharALente(long agora)
+        {
+            if (_zoom == 0 || _camera.Recursos.Zoom == null || agora < _olharEm) return;
+            _olharEm = agora + OlharLente;
+            int? onde = _camera.Ler(Eixo.Zoom);
+            if (onde == null || onde == _lenteLida) return;
+            if (_lenteLida != null)
+            {
+                if (_lenteDesde == 0) { _lenteDesde = agora; _lenteDe = onde.Value; }
+                _lenteAte = agora;
+            }
+            _lenteLida = onde;
+        }
+
+        /// <summary>
+        /// A lente que anda menos do que se pede fica para trás e continuaria depois do dedo sair: o destino passa a ser logo adiante dela.
+        /// A posição lida pode estar atrasada. Mandar a lente para lá faria a imagem ir e voltar, por isso ela nunca recua,
+        /// e quem acompanha o ritmo termina o caminho sozinha.
+        /// </summary>
+        private void FrearZoom(double forca, long agora)
         {
             if (_camera.Recursos.Zoom == null)
             {
@@ -607,15 +635,17 @@ namespace ControlePTZ.Motor
                 _nivelZoom = 0;
                 return;
             }
+            if (_zoomEnviado == null || _lenteAte - _lenteDesde < LenteConhecida) return;
+            Faixa faixa = _camera.Recursos.Zoom;
+            double pedida = Math.Abs(forca) / SegundosDeZoomInteiro;
+            double lente = Math.Abs(FracaoDoZoom(faixa, _lenteLida.Value) - FracaoDoZoom(faixa, _lenteDe)) * 1000 / (_lenteAte - _lenteDesde);
             int? onde = _camera.Ler(Eixo.Zoom);
-            if (onde == null || _zoomEnviado == null) return;
-            bool noCaminho = _zoomEnviado > _zoomNoInicio
-                ? onde > _zoomNoInicio && onde < _zoomEnviado
-                : onde < _zoomNoInicio && onde > _zoomEnviado;
-            if (!noCaminho) return;
-            DefinirAlvoZoom(onde.Value, agora);
-            Contar(agora, () => _camera.Apontar(Eixo.Zoom, onde.Value));
-            _zoomEnviado = onde;
+            if (onde == null || lente > 0.85 * pedida) return;
+            int alvo = faixa.Ajustar(ZoomDaFracao(faixa, FracaoDoZoom(faixa, onde.Value) + Math.Sign(forca) * lente * LeituraVelha));
+            if ((_zoomEnviado.Value - alvo) * Math.Sign(forca) <= 0) return;
+            DefinirAlvoZoom(alvo, agora);
+            Contar(agora, () => _camera.Apontar(Eixo.Zoom, alvo));
+            _zoomEnviado = alvo;
         }
 
         private double ZoomAtual(long agora)

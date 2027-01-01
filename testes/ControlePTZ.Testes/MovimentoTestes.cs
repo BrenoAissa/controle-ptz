@@ -35,7 +35,7 @@ namespace ControlePTZ.Testes
         }
         public virtual int? Ler(Eixo eixo) => Dentro.Ler(eixo);
         public virtual bool OutroJeito(bool porPosicao) => Dentro.OutroJeito(porPosicao);
-        public void FocoAutomatico(bool ligado) => Dentro.FocoAutomatico(ligado);
+        public virtual void FocoAutomatico(bool ligado) => Dentro.FocoAutomatico(ligado);
         public bool? LerFocoAutomatico() => Dentro.LerFocoAutomatico();
         public void Ajustar(Ajuste ajuste, int valor) => Dentro.Ajustar(ajuste, valor);
         public int? LerAjuste(Ajuste ajuste) => Dentro.LerAjuste(ajuste);
@@ -177,6 +177,66 @@ namespace ControlePTZ.Testes
             base.Girar(eixo, velocidade);
         }
         public override int? Ler(Eixo eixo) => _girando.Contains(eixo) ? _contado[eixo] : base.Ler(eixo);
+    }
+
+    /// <summary>
+    /// Lente que leva tempo para andar e conta onde está com atraso. A faixa começa em zero, como a da câmera da igreja,
+    /// em que o painel mostra o zoom em porcentagem.
+    /// </summary>
+    internal sealed class LenteLenta : Gravadora
+    {
+        public const int Curso = 10000;
+        private readonly Recursos _recursos;
+        private readonly double _passo;
+        private readonly long _atraso;
+        /// <summary>Onde a lente estava em cada milissegundo.</summary>
+        private readonly List<double> _caminho = new List<double> { Curso / 2 };
+        private double _destino = Curso / 2;
+
+        /// <param name="porSegundo">Parte do curso que a lente anda em um segundo.</param>
+        /// <param name="atraso">Idade da posição que ela informa, em milissegundos.</param>
+        public LenteLenta(ICamera dentro, Func<long> agora, double porSegundo, int atraso) : base(dentro, agora)
+        {
+            _recursos = dentro.Recursos.Copia();
+            _recursos.Zoom = new Faixa(0, Curso, 1, 0);
+            _passo = porSegundo * Curso / 1000;
+            _atraso = atraso;
+        }
+
+        public override Recursos Recursos => _recursos;
+
+        public override void Apontar(Eixo eixo, int valor)
+        {
+            if (eixo != Eixo.Zoom) { base.Apontar(eixo, valor); return; }
+            Comandos.Add(new Comando { Hora = Agora(), Tipo = "apontar", Eixo = eixo, Valor = valor });
+            Em(Agora());
+            _destino = valor;
+        }
+
+        public override int? Ler(Eixo eixo) => eixo == Eixo.Zoom ? (int)Math.Round(Em(Agora() - _atraso)) : base.Ler(eixo);
+
+        /// <summary>Onde a lente estava de verdade nessa hora.</summary>
+        public double Em(long hora)
+        {
+            while (_caminho.Count <= Agora())
+            {
+                double onde = _caminho[_caminho.Count - 1], falta = _destino - onde;
+                _caminho.Add(Math.Abs(falta) <= _passo ? _destino : onde + Math.Sign(falta) * _passo);
+            }
+            return _caminho[(int)Math.Max(0, hora)];
+        }
+
+        /// <summary>Quanto ela andou para o lado contrário desde essa hora, em partes do curso.</summary>
+        public double Voltou(long desde, int sentido)
+        {
+            double longe = Em(desde) * sentido, voltou = 0;
+            for (long hora = desde; hora <= Agora(); hora++)
+            {
+                longe = Math.Max(longe, Em(hora) * sentido);
+                voltou = Math.Max(voltou, longe - Em(hora) * sentido);
+            }
+            return voltou / Curso;
+        }
     }
 
     internal sealed class ComRecursos : Gravadora
@@ -411,6 +471,44 @@ namespace ControlePTZ.Testes
             int parado = b.Zoom;
             b.Esperar(1500);
             Assert.Equal(parado, b.Zoom);
+        }
+
+        [Theory]
+        [InlineData(0.5, 0.25, 0)]
+        [InlineData(0.5, 0.25, 300)]
+        [InlineData(0.5, 0.25, 900)]
+        [InlineData(1, 0.25, 0)]
+        [InlineData(1, 0.25, 300)]
+        [InlineData(1, 0.1, 300)]
+        public void Soltar_o_zoom_nao_faz_a_lente_voltar(double forca, double porSegundo, int atraso)
+        {
+            foreach (int sentido in new[] { 1, -1 })
+            {
+                var b = new Bancada((c, t) => new LenteLenta(c, t, porSegundo, atraso));
+                b.Segurar(0, 0, sentido * forca, 1200);
+                long soltou = b.Agora;
+                b.Soltar();
+                b.Esperar(4000);
+                double voltou = ((LenteLenta)b.Camera).Voltou(soltou, sentido);
+                Assert.True(voltou < 0.005, $"sentido {sentido}: voltou {voltou:P1} do curso");
+            }
+        }
+
+        [Theory]
+        [InlineData(1, 0.1, 0)]
+        [InlineData(1, 0.1, 300)]
+        [InlineData(0.5, 0.1, 0)]
+        [InlineData(1, 0.25, 0)]
+        public void Lente_mais_lenta_que_o_pedido_para_logo_depois_de_soltar(double forca, double porSegundo, int atraso)
+        {
+            var b = new Bancada((c, t) => new LenteLenta(c, t, porSegundo, atraso));
+            var lente = (LenteLenta)b.Camera;
+            b.Segurar(0, 0, forca, 1800);
+            double aoSoltar = lente.Em(b.Agora);
+            b.Soltar();
+            b.Esperar(4000);
+            double segundos = (lente.Em(b.Agora) - aoSoltar) / (porSegundo * LenteLenta.Curso);
+            Assert.InRange(segundos, -0.01, 0.6);
         }
 
         [Fact]
