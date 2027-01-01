@@ -22,13 +22,6 @@ namespace ControlePTZ.Nucleo
         /// <summary>livre: sem nome nem posição. vazia: tem nome e falta gravar. pronta: leva a câmera.</summary>
         public string Estado { get; set; }
         public bool Atual { get; set; }
-        /// <summary>Cena do OBS que a tecla chama, e se ela deixou de existir lá.</summary>
-        public string Cena { get; set; }
-        public bool Sumiu { get; set; }
-        /// <summary>A live mostra esta tecla agora: a cena dela está no ar e, se ela leva a câmera, a câmera está lá.</summary>
-        public bool NoAr { get; set; }
-        /// <summary>Nome e versão da foto do que a tecla enquadra, para a tela pedir. Nulo: ainda não há.</summary>
-        public string Foto { get; set; }
     }
 
     public sealed class TestePainel
@@ -46,17 +39,10 @@ namespace ControlePTZ.Nucleo
         public bool Ligado { get; set; }
         /// <summary>"senha" não confere, "fechado" não respondeu. Nulo: nada de errado.</summary>
         public string Problema { get; set; }
-        /// <summary>As câmeras que existem no OBS e as que este programa controla.</summary>
+        /// <summary>As câmeras que existem no OBS e as que este programa segura.</summary>
         public string[] Fontes { get; set; }
         public string[] Usadas { get; set; }
-        /// <summary>O que a live mostra enquanto a câmera gira: "parada", "cena" ou "giro".</summary>
-        public string Giro { get; set; }
-        public string Cobertura { get; set; }
-        /// <summary>As cenas do OBS, e as que podem cobrir o giro por não mostrarem esta câmera.</summary>
-        public string[] Cenas { get; set; }
-        public string[] Cobrem { get; set; }
-        /// <summary>O programa abre o OBS quando é aberto.</summary>
-        public bool Junto { get; set; }
+        public bool Segura { get; set; }
         public int Folga { get; set; }
         public bool Parada { get; set; }
     }

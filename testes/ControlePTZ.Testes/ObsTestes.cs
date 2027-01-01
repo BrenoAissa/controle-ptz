@@ -27,31 +27,6 @@ namespace ControlePTZ.Testes
         public int Porta;
         public bool Desligado = true;
 
-        public CenaObs[] Cenas = { Cena("LOUVOR", "PTZ", "Faixa"), Cena("PREGADOR", "PTZ"), Cena("Celular", "Iriun"), Cena("Letra", "Texto") };
-        public string NoAr = "LOUVOR";
-        /// <summary>Quanto demora a transição que a equipe usa.</summary>
-        public int Transicao;
-        /// <summary>As cenas por onde a live passou.</summary>
-        public readonly List<string> Passou = new List<string>();
-        private string _antes;
-
-        /// <summary>Quem assiste vê a câmera, e andando.</summary>
-        public bool NaLive => Mostra(NoAr) && !Parada;
-
-        public static CenaObs Cena(string nome, params string[] fontes) => new CenaObs { Nome = nome, Fontes = fontes };
-        private bool Existe(string cena) => Cenas.Any(c => c.Nome == cena);
-        private bool Mostra(string cena) => Cenas.Any(c => c.Nome == cena && c.Fontes.Intersect(Fontes.Select(f => f.Nome)).Contains("PTZ"));
-
-        public void Contar() => Central.MudouOObs(new EstadoObs { Ligado = true, Fontes = Fontes, Cenas = Cenas, NoAr = NoAr });
-
-        public void Trocar(string cena)
-        {
-            if (!Existe(cena) || cena == NoAr) return;
-            NoAr = cena;
-            Passou.Add(cena);
-            Contar();
-        }
-
         public FonteObs[] Fontes = { Fonte("PTZ", "PTZ da igreja", "1111", "2222") };
 
         public static FonteObs Fonte(string nome, string camera, string fabricante, string modelo, string porta = "7&1") => new FonteObs
@@ -65,7 +40,7 @@ namespace ControlePTZ.Testes
             Senha = senha;
             Porta = porta;
             Desligado = false;
-            Depois(Contar);
+            Depois(() => Central.MudouOObs(new EstadoObs { Ligado = true, Fontes = Fontes }));
         }
 
         public void Desligar()
@@ -74,99 +49,65 @@ namespace ControlePTZ.Testes
             Depois(() => { Parada = false; Central.MudouOObs(new EstadoObs()); });
         }
 
-        public void Esconder(Troca troca) => Depois(() =>
+        public void Segurar(string[] fontes) => Depois(() =>
         {
-            Presas = troca.Fontes;
-            if (!Aceita) { Central.Escondeu(RespostaObs.Nao); return; }
-            Seguradas++;
-            bool pedida = Existe(troca.Alvo) && !Mostra(troca.Alvo), cobre = !pedida && Mostra(NoAr) && Existe(troca.Cobertura) && !Mostra(troca.Cobertura);
-            if (!pedida && !cobre) { Parada = Mostra(NoAr); Central.Escondeu(RespostaObs.Sim); return; }
-            if (cobre) _antes = NoAr;
-            Central.Escondeu(RespostaObs.Esperando);
-            Depois(() => { Trocar(pedida ? troca.Alvo : troca.Cobertura); Central.Escondeu(RespostaObs.Sim); }, Transicao);
+            Presas = fontes;
+            Parada |= Aceita;
+            if (Aceita) Seguradas++;
+            Central.Segurou(Aceita);
         });
 
-        public void Revelar(string alvo) => Depois(() => { Parada = false; Trocar(Existe(alvo) ? alvo : _antes); _antes = null; });
-        public void Mostrar(string cena) => Depois(() => Trocar(cena));
-        /// <summary>Cada vez que pediram para abrir o OBS, e se foi a pessoa.</summary>
-        public readonly List<bool> Aberturas = new List<bool>();
-        public void Abrir(bool pediram) => Aberturas.Add(pediram);
+        public void Soltar() => Depois(() => Parada = false);
 
-        /// <summary>As fotos pedidas: quando, de qual tecla e se a câmera estava à vista, andando.</summary>
-        public readonly List<(long Hora, string Nome, bool NaLive)> Fotos = new List<(long, string, bool)>();
-        public void Fotografar(string fonte, string nome) => Depois(() =>
-        {
-            Fotos.Add((Agora(), nome, NaLive));
-            Central.Fotografou(nome, System.Text.Encoding.UTF8.GetBytes($"{fonte} {Fotos.Count}"));
-        });
-
-        private void Depois(Action faz, int? demora = null) => _ordens.Enqueue(new KeyValuePair<long, Action>(Agora() + (demora ?? Demora), faz));
+        private void Depois(Action faz) => _ordens.Enqueue(new KeyValuePair<long, Action>(Agora() + Demora, faz));
 
         public void Passo() { while (Responde && _ordens.Count > 0 && Agora() >= _ordens.Peek().Key) _ordens.Dequeue().Value(); }
     }
 
-    /// <summary>A live no ar, com o OBS ligado, a cena 1 no começo e a cena 4 longe dela.</summary>
-    internal sealed class Culto : IDisposable
-    {
-        public readonly ObsDeMentira Obs = new ObsDeMentira();
-        public readonly Aplicativo A;
-        public ICamera Real;
-        /// <summary>Milissegundos em que a câmera andou à vista de quem assiste, e em que ela ficou escondida.</summary>
-        public int AndouNoAr, FicouEscondida;
-        /// <summary>Quanto tempo a câmera já estava quieta quando voltou a aparecer.</summary>
-        public long QuietaAoSoltar = -1;
-        private int[] _antes;
-        private long _mexeuEm;
-        private bool _estavaEscondida;
-
-        public Culto(Func<ICamera, Func<long>, ICamera> monta = null, bool ligar = true)
-        {
-            A = new Aplicativo(monta: (c, t) => { Real = c; return monta == null ? c : monta(c, t); }, obs: Obs);
-            if (ligar) A.Tela("obsLigar", x => { x.V = "segredo"; x.N = 4455; });
-            A.Esperar(100);
-            A.Grave(1);
-            A.Tela("velocidade", x => x.N = 2);
-            A.Toque(Tecla.Direita, 1500); A.Toque(Tecla.Mais, 600); A.Esperar(1500);
-            A.Grave(4); A.Esperar(500);
-            A.Toque(Tecla.N1); A.Esperar(6000);
-            Assert.Equal(new[] { 0, 100 }, new[] { Real.Ler(Eixo.Pan).Value, Real.Ler(Eixo.Zoom).Value });
-            A.CadaPasso = Olhar;
-            Obs.Seguradas = 0;
-            Obs.Passou.Clear();
-            Obs.Fotos.Clear();
-        }
-
-        private void Olhar()
-        {
-            int[] agora = { Real.Ler(Eixo.Pan).Value, Real.Ler(Eixo.Tilt).Value, Real.Ler(Eixo.Zoom).Value };
-            if (_antes != null && !agora.SequenceEqual(_antes)) { _mexeuEm = A.Agora; if (Obs.NaLive) AndouNoAr += 10; }
-            if (!Obs.NaLive) FicouEscondida += 10;
-            else if (_estavaEscondida) QuietaAoSoltar = A.Agora - _mexeuEm;
-            _estavaEscondida = !Obs.NaLive;
-            _antes = agora;
-        }
-
-        /// <summary>Escolhe, no editor, a cena da live que uma tecla pede.</summary>
-        public Culto Junte(int n, string cena)
-        {
-            A.Tela("editar"); A.Toque(Tecla.N0 + n); A.Tela("cenaObs", x => x.V = cena); A.Tela("editar");
-            return this;
-        }
-
-        /// <summary>Com que a live cobre o giro: "parada", "giro" ou o nome de uma cena.</summary>
-        public Culto Cubra(string com)
-        {
-            bool cena = com != "parada" && com != "giro";
-            A.Tela("obsGiro", x => x.V = cena ? "cena" : com);
-            if (cena) A.Tela("obsCobertura", x => x.V = com);
-            return this;
-        }
-
-        public void Dispose() => A.Dispose();
-    }
-
     public class ObsTestes
     {
+        /// <summary>A live no ar, com o OBS ligado, a cena 1 no começo e a cena 4 longe dela.</summary>
+        private sealed class Culto : IDisposable
+        {
+            public readonly ObsDeMentira Obs = new ObsDeMentira();
+            public readonly Aplicativo A;
+            public ICamera Real;
+            /// <summary>Milissegundos em que a câmera andou com a imagem ao vivo, e em que a imagem ficou parada.</summary>
+            public int AndouNoAr, FicouParada;
+            /// <summary>Quanto tempo a câmera já estava quieta quando a imagem voltou.</summary>
+            public long QuietaAoSoltar = -1;
+            private int[] _antes;
+            private long _mexeuEm;
+            private bool _estavaParada;
+
+            public Culto(Func<ICamera, Func<long>, ICamera> monta = null, bool ligar = true)
+            {
+                A = new Aplicativo(monta: (c, t) => { Real = c; return monta == null ? c : monta(c, t); }, obs: Obs);
+                if (ligar) A.Tela("obsLigar", x => { x.V = "segredo"; x.N = 4455; });
+                A.Esperar(100);
+                A.Grave(1);
+                A.Tela("velocidade", x => x.N = 2);
+                A.Toque(Tecla.Direita, 1500); A.Toque(Tecla.Mais, 600); A.Esperar(1500);
+                A.Grave(4); A.Esperar(500);
+                A.Toque(Tecla.N1); A.Esperar(6000);
+                Assert.Equal(new[] { 0, 100 }, new[] { Real.Ler(Eixo.Pan).Value, Real.Ler(Eixo.Zoom).Value });
+                A.CadaPasso = Olhar;
+                Obs.Seguradas = 0;
+            }
+
+            private void Olhar()
+            {
+                int[] agora = { Real.Ler(Eixo.Pan).Value, Real.Ler(Eixo.Tilt).Value, Real.Ler(Eixo.Zoom).Value };
+                if (_antes != null && !agora.SequenceEqual(_antes)) { _mexeuEm = A.Agora; if (!Obs.Parada) AndouNoAr += 10; }
+                if (Obs.Parada) FicouParada += 10;
+                else if (_estavaParada) QuietaAoSoltar = A.Agora - _mexeuEm;
+                _estavaParada = Obs.Parada;
+                _antes = agora;
+            }
+
+            public void Dispose() => A.Dispose();
+        }
+
         [Theory]
         [InlineData(20)]
         [InlineData(250)]
@@ -339,7 +280,7 @@ namespace ControlePTZ.Testes
                 emperrada.Presa = true;
                 c.A.Toque(Tecla.N4); c.A.Esperar(12000);
                 Assert.False(c.Obs.Parada);
-                Assert.InRange(c.FicouEscondida, 1000, 6100);
+                Assert.InRange(c.FicouParada, 1000, 6100);
             }
         }
 
@@ -371,7 +312,7 @@ namespace ControlePTZ.Testes
                 if (oQue == "motor") c.A.TrocarMotor();
                 if (oQue == "teste") c.A.Tela("testar");
                 if (oQue == "fechar") c.A.Central.Encerrar();
-                if (oQue == "desligar") c.Cubra("giro");
+                if (oQue == "desligar") c.A.Tela("obsSegura");
                 c.A.Esperar(oQue == "cabo" ? 1500 : 100);
                 Assert.False(c.Obs.Parada);
             }
@@ -382,15 +323,15 @@ namespace ControlePTZ.Testes
         {
             using (var c = new Culto())
             {
-                Assert.Equal("parada", c.A.Tela().Obs.Giro);
-                c.Cubra("giro");
-                Assert.Equal("giro", c.A.Tela().Obs.Giro);
+                Assert.True(c.A.Tela().Obs.Segura);
+                c.A.Tela("obsSegura");
+                Assert.False(c.A.Tela().Obs.Segura);
                 c.A.Toque(Tecla.N4);
                 Assert.Equal("Indo para Ceia…", c.A.Mensagem);
                 c.A.Esperar(6000);
                 Assert.Equal(0, c.Obs.Seguradas);
                 c.A.Abrir();
-                Assert.Equal("giro", c.A.Tela().Obs.Giro);
+                Assert.False(c.A.Tela().Obs.Segura);
             }
         }
 
@@ -435,7 +376,7 @@ namespace ControlePTZ.Testes
                 Assert.Contains("Imagem parada por 2 segundos", c.A.Mensagem);
                 c.A.Esperar(3000);
                 Assert.False(c.Obs.Parada);
-                Assert.InRange(c.FicouEscondida, 1800, 2300);
+                Assert.InRange(c.FicouParada, 1800, 2300);
                 Assert.Equal("A imagem voltou ao vivo", c.A.Mensagem);
                 Assert.Empty(c.A.Pedidos);
             }
@@ -527,15 +468,16 @@ namespace ControlePTZ.Testes
         {
             using (var c = new Culto())
             {
+                void Volta() => c.A.Central.MudouOObs(new EstadoObs { Ligado = true, Fontes = c.Obs.Fontes });
                 c.A.Tela("obsLigar", x => x.V = "segredo");
                 c.A.Central.MudouOObs(new EstadoObs { Problema = "fechado" });
                 Assert.Equal("O OBS não respondeu", c.A.Mensagem);
-                c.Obs.Contar();
+                Volta();
                 Assert.Equal("OBS ligado", c.A.Mensagem);
                 c.A.Toque(Tecla.N4); c.A.Esperar(100);
                 string indo = c.A.Mensagem;
                 c.A.Central.MudouOObs(new EstadoObs { Problema = "fechado" });
-                c.Obs.Contar();
+                Volta();
                 Assert.Equal(indo, c.A.Mensagem); // no meio do culto, a queda e a volta não tomam o lugar do que importa
             }
         }

@@ -824,7 +824,7 @@ namespace ControlePTZ.Testes
         {
             string html;
             using (var leitor = new System.IO.StreamReader(typeof(Central).Assembly.GetManifestResourceStream("painel.html"))) html = leitor.ReadToEnd();
-            string[] daJanela = { "modo", "digitando", "copiar", "pronta", "foto", "baixar" };
+            string[] daJanela = { "modo", "digitando", "copiar", "pronta", "baixar" };
             IEnumerable<string> nomes = System.Text.RegularExpressions.Regex.Matches(html, @"manda\('(\w+)'|data-[ap]=""(\w+)""").Cast<System.Text.RegularExpressions.Match>()
                 .Select(m => m.Groups[1].Value + m.Groups[2].Value).Distinct().Except(daJanela);
             Assert.True(nomes.Count() > 15, string.Join(" ", nomes));

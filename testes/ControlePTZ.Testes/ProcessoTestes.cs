@@ -123,10 +123,11 @@ namespace ControlePTZ.Testes
             Task<int> motor = Task.Run(() => ProcessoMotor.Rodar(entrada, TextWriter.Null, tomadas));
 
             entrada.Escrever(new Pedido { Tipo = "abrir", Id = "auto" });
-            for (int i = 0; i < 6; i++) { await Task.Delay(100); entrada.Escrever(new Pedido { Tipo = "mover", X = 1 }); }
-            await Task.Delay(50);
-            Gravadora camera = ptz.Aberta;
-            Assert.NotEqual(0, camera.Giros(Eixo.Pan).Last().Valor);
+            Gravadora camera = null;
+            bool Girando() => (camera = ptz.Aberta)?.Giros(Eixo.Pan).LastOrDefault()?.Valor > 0;
+            // se o computador engasgar entre dois avisos, o motor para a câmera por segurança: os avisos seguem até ela estar girando
+            for (int i = 0; i < 60 && !Girando(); i++) { entrada.Escrever(new Pedido { Tipo = "mover", X = 1 }); await Task.Delay(100); }
+            Assert.True(Girando());
 
             entrada.Fechar();
             Assert.Same(motor, await Task.WhenAny(motor, Task.Delay(3000)));

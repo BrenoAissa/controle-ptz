@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Text;
 using ControlePTZ.Motor;
 
@@ -10,8 +9,6 @@ namespace ControlePTZ.Nucleo
     public sealed class Cena
     {
         public string Nome { get; set; }
-        /// <summary>Cena do OBS que entra na live com esta tecla. Nula: a live continua na que estiver.</summary>
-        public string Obs { get; set; }
     }
 
     public sealed class Presets
@@ -30,13 +27,7 @@ namespace ControlePTZ.Nucleo
         /// <summary>Cifrada pelo <see cref="Cofre"/>. Vazia: o OBS não pede senha.</summary>
         public string Senha { get; set; }
         public int Porta { get; set; } = PortaPadrao;
-        /// <summary>Esconder de quem assiste a câmera girando, com outra cena no ar ou com a imagem parada.</summary>
         public bool Segura { get; set; } = true;
-        public bool Cobre { get; set; }
-        /// <summary>A cena que cobre o giro. Continua lembrada quando a pessoa passa para a imagem parada.</summary>
-        public string Cobertura { get; set; }
-        /// <summary>Abrir o OBS quando este programa abrir.</summary>
-        public bool Junto { get; set; }
         /// <summary>Câmera do OBS escolhida na mão. Nulo: o programa acha.</summary>
         public string Fonte { get; set; }
         /// <summary>Quanto esperar depois que a câmera chega: pouco, normal ou mais.</summary>
@@ -119,32 +110,18 @@ namespace ControlePTZ.Nucleo
             File.Replace(novo, principal, Copia(nome, 1));
         }
 
-        /// <summary>O nome de cada foto guardada e quando ela foi tirada.</summary>
-        public Dictionary<string, DateTime> Fotos() =>
-            Directory.Exists(PastaDasFotos) ? Directory.GetFiles(PastaDasFotos, "*.jpg").ToDictionary(Path.GetFileNameWithoutExtension, File.GetLastWriteTime) : new Dictionary<string, DateTime>();
-
-        public void GravarFoto(string nome, byte[] jpg)
+        /// <summary>A 1.4 guardava uma foto de cada cena, com gente. Nenhuma outra versão usa, então elas saem do computador.</summary>
+        public void ApagarFotos()
         {
-            Directory.CreateDirectory(PastaDasFotos);
-            string nova = Foto(nome) + ".novo";
-            File.WriteAllBytes(nova, jpg);
-            File.Delete(Foto(nome));
-            File.Move(nova, Foto(nome));
+            string pasta = Path.Combine(_pasta, "fotos");
+            if (!Directory.Exists(pasta)) return;
+            try
+            {
+                foreach (string foto in Directory.GetFiles(pasta, "*.jpg")) File.Delete(foto);
+                if (Directory.GetFileSystemEntries(pasta).Length == 0) Directory.Delete(pasta);
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { } // fica para a próxima abertura
         }
-
-        public void ApagarFoto(string nome) => File.Delete(Foto(nome));
-
-        /// <param name="pedida">O nome da foto. A tela põe a versão depois do sinal de interrogação.</param>
-        /// <returns>Nulo se ela não existe.</returns>
-        public byte[] LerFoto(string pedida)
-        {
-            string nome = (pedida ?? "").Split('?')[0];
-            try { return nome != "" && nome == Path.GetFileName(nome) && File.Exists(Foto(nome)) ? File.ReadAllBytes(Foto(nome)) : null; }
-            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException) { return null; }
-        }
-
-        private string PastaDasFotos => Path.Combine(_pasta, "fotos");
-        private string Foto(string nome) => Path.Combine(PastaDasFotos, nome + ".jpg");
 
         private string Principal(string nome) => Path.Combine(_pasta, nome + ".json");
         private string Copia(string nome, int numero) => Path.Combine(_pasta, "copias", $"{nome}-{numero}.json");

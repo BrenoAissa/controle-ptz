@@ -1,65 +1,17 @@
 using System;
-using System.CodeDom.Compiler;
-using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
-using System.Threading;
 using System.Threading.Tasks;
 using ControlePTZ.Nucleo;
-using ControlePTZ.Windows;
-using Microsoft.CSharp;
 using Xunit;
 
 namespace ControlePTZ.Testes
 {
-    /// <summary>O que acontece ao abrir o programa: o OBS vem junto, se a pessoa quiser, e um recado se saiu versão nova.</summary>
+    /// <summary>O que acontece ao abrir o programa: o que outra versão guardou e o recado de que saiu uma nova.</summary>
     public class AberturaTestes
     {
-        [Fact]
-        public void O_botao_abre_o_obs()
-        {
-            using (var c = new Culto())
-            {
-                c.A.Tela("obsAbrir");
-                Assert.Equal(new[] { true }, c.Obs.Aberturas);
-                Assert.Equal("Abrindo o OBS…", c.A.Mensagem);
-                c.A.Central.Avisar("Não achei o OBS neste computador.");
-                Assert.Equal("Não achei o OBS neste computador.", c.A.Mensagem);
-            }
-        }
-
-        [Fact]
-        public void Quem_mandou_abrir_ve_quando_o_obs_liga()
-        {
-            using (var c = new Culto())
-            {
-                c.A.Central.MudouOObs(new EstadoObs { Problema = "fechado" });
-                c.A.Tela("obsAbrir"); c.A.Esperar(9000);
-                Assert.Equal("Abrindo o OBS…", c.A.Mensagem);
-                c.Obs.Contar();
-                Assert.Equal("OBS ligado", c.A.Mensagem);
-            }
-        }
-
-        [Fact]
-        public void Abrir_o_obs_junto_fica_guardado_ate_a_pessoa_desligar()
-        {
-            using (var c = new Culto())
-            {
-                Assert.False(c.A.Tela().Obs.Junto);
-                c.A.Tela("obsJunto"); c.A.Esperar(200);
-                Assert.True(c.A.Tela().Obs.Junto);
-                Assert.Empty(c.Obs.Aberturas);
-                c.A.Abrir();
-                Assert.Equal(new[] { false }, c.Obs.Aberturas); // ninguém clicou: se ele já estiver aberto, não há o que dizer
-                c.A.Tela("obsJunto"); c.A.Esperar(200);
-                c.A.Abrir();
-                Assert.Single(c.Obs.Aberturas);
-            }
-        }
-
         [Fact]
         public void Versao_nova_aparece_ate_a_pessoa_dispensar()
         {
@@ -131,35 +83,39 @@ namespace ControlePTZ.Testes
         [Fact]
         public void Sem_internet_nao_ha_aviso_nem_erro() => Assert.Null(VersaoNova.Perguntar($"http://127.0.0.1:{ServidorObs.PortaLivre()}/latest"));
 
-        /// <summary>Um obs64.exe de mentira, que anota de que pasta foi aberto e fica aberto por um segundo.</summary>
-        private static string ObsInstalado(string pasta)
-        {
-            string onde = Path.Combine(pasta, @"bin\64bit\obs64.exe");
-            Directory.CreateDirectory(Path.GetDirectoryName(onde));
-            using (var compilador = new CSharpCodeProvider())
-            {
-                CompilerResults r = compilador.CompileAssemblyFromSource(new CompilerParameters(new string[0], onde) { GenerateExecutable = true, CompilerOptions = "/target:winexe" },
-                    "class P{static void Main(){System.IO.File.WriteAllText(System.AppDomain.CurrentDomain.BaseDirectory+\"abriu.txt\",System.Environment.CurrentDirectory);System.Threading.Thread.Sleep(1000);}}");
-                Assert.False(r.Errors.HasErrors);
-            }
-            return onde;
-        }
-
         [Fact]
-        public void Abre_o_obs_de_dentro_da_pasta_dele_e_nao_abre_dois()
+        public void O_que_a_1_4_guardou_continua_valendo_e_as_fotos_saem_do_computador()
         {
             using (var pasta = new PastaTemporaria())
             {
-                string onde = ObsInstalado(pasta.Caminho), prova = Path.Combine(Path.GetDirectoryName(onde), "abriu.txt");
-                Assert.Null(ProgramaObs.Abrir(new[] { Path.Combine(pasta.Caminho, "nao-existe.exe"), onde }, true));
-                for (Stopwatch t = Stopwatch.StartNew(); !File.Exists(prova) && t.ElapsedMilliseconds < 5000;) Thread.Sleep(20);
-                Thread.Sleep(50);
-                Assert.Equal(Path.GetDirectoryName(onde), File.ReadAllText(prova)); // fora dela, o OBS não acha os próprios arquivos
+                string fotos = Path.Combine(pasta.Caminho, "fotos");
+                Directory.CreateDirectory(fotos);
+                File.WriteAllText(Path.Combine(fotos, "usb-1111-2222-4.jpg"), "uma pessoa no palco");
+                File.WriteAllText(Path.Combine(pasta.Caminho, "config.json"), "{\"Velocidade\":2,\"Camera\":\"auto\",\"Obs\":{\"Senha\":\"\",\"Porta\":4460,"
+                    + "\"Segura\":true,\"Cobre\":true,\"Cobertura\":\"Celular\",\"Junto\":true,\"Fonte\":null,\"Folga\":2},\"VersaoDispensada\":null}");
+                File.WriteAllText(Path.Combine(pasta.Caminho, "presets.json"),
+                    "{\"Cenas\":{\"4\":{\"Nome\":\"Mesa\",\"Obs\":\"PREGADOR\"}},\"Posicoes\":{\"usb-1111-2222\":{\"4\":{\"Pan\":30,\"Tilt\":5,\"Zoom\":200}}}}");
+                var obs = new ObsDeMentira();
+                using (var a = new Aplicativo(pasta, obs: obs))
+                {
+                    Assert.False(Directory.Exists(fotos));
+                    Assert.Equal(new object[] { 4460, true, 2 }, new object[] { obs.Porta, a.Tela().Obs.Segura, a.Tela().Obs.Folga });
+                    Assert.Equal(new[] { "Mesa", "pronta" }, new[] { a.Numero(4).Nome, a.Numero(4).Estado });
+                    a.Toque(Tecla.N4); a.Esperar(6000);
+                    Assert.Equal(30, a.Pan);
+                }
+            }
+        }
 
-                Assert.Equal("O OBS já está aberto. Falta ativar o servidor WebSocket nele.", ProgramaObs.Abrir(new[] { onde }, true));
-                Assert.Null(ProgramaObs.Abrir(new[] { onde }, false));
-                foreach (Process p in Process.GetProcessesByName("obs64")) using (p) p.WaitForExit(5000);
-                Assert.Equal("Não achei o OBS neste computador.", ProgramaObs.Abrir(new[] { Path.Combine(pasta.Caminho, "nao-existe.exe") }, true));
+        [Fact]
+        public void O_que_nao_e_foto_nossa_fica_onde_esta()
+        {
+            using (var pasta = new PastaTemporaria())
+            {
+                string fotos = Path.Combine(pasta.Caminho, "fotos"), deles = Path.Combine(fotos, "casamento.png");
+                Directory.CreateDirectory(fotos);
+                File.WriteAllText(deles, "guardado aqui pela pessoa");
+                using (new Aplicativo(pasta)) Assert.True(File.Exists(deles));
             }
         }
     }

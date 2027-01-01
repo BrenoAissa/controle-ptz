@@ -37,7 +37,7 @@ namespace ControlePTZ.Windows
             _registro = registro;
             _avisaVersao = avisaVersao;
             _cliente = new ClienteMotor(Assembly.GetExecutingAssembly().Location, e => Enfileirar(() => Receber(e)), registro.Escrever);
-            _obs = new ClienteObs(e => Enfileirar(() => _central.MudouOObs(e)), r => Enfileirar(() => _central.Escondeu(r)), (nome, foto) => Enfileirar(() => _central.Fotografou(nome, foto)), registro.Escrever, AbrirObs);
+            _obs = new ClienteObs(e => Enfileirar(() => _central.MudouOObs(e)), certo => Enfileirar(() => _central.Segurou(certo)), registro.Escrever);
             _central = new Central(_cliente.Mandar, new Armazem(pasta), () => _relogio.ElapsedMilliseconds, _obs);
             _thread = new Thread(Rodar) { IsBackground = true, Name = "Central", Priority = ThreadPriority.AboveNormal };
         }
@@ -53,14 +53,6 @@ namespace ControlePTZ.Windows
             string publicada = VersaoNova.Perguntar();
             if (VersaoNova.EMaisNova(publicada, Versao)) Enfileirar(() => _central.SaiuVersao(publicada));
         }
-
-        /// <summary>Abrir um programa pode levar meio segundo, e a câmera não espera por isso.</summary>
-        private void AbrirObs(bool pediram) => Task.Run(() => Tentar(() =>
-        {
-            string recado = ProgramaObs.Abrir(ProgramaObs.Lugares(), pediram);
-            _registro.Escrever("Abrir o OBS: " + (recado ?? "certo"));
-            if (recado != null) Enfileirar(() => _central.Avisar(recado));
-        }));
 
         public void Postar(Action<Central> acao) => Enfileirar(() => acao(_central));
 

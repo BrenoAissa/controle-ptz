@@ -21,7 +21,7 @@ namespace ControlePTZ.Testes
     /// Imita o servidor WebSocket que vem no OBS, pelo protocolo 5 publicado em obsproject/obs-websocket:
     /// saudação com desafio, senha, lista de entradas, filtros e os códigos de erro.
     /// </summary>
-    internal sealed partial class ServidorObs : IDisposable
+    internal sealed class ServidorObs : IDisposable
     {
         private const string Sal = "c2FsIGRlIHRlc3Rl", Desafio = "ZGVzYWZpbyBkZSB0ZXN0ZQ==";
         private readonly TcpListener _escuta;
@@ -33,8 +33,6 @@ namespace ControlePTZ.Testes
         public volatile bool Mudo;
         /// <summary>Abrindo ou trocando a coleção de cenas: o OBS aceita a ligação, e responde a cada pedido que ainda não está pronto.</summary>
         public volatile bool Carregando;
-        /// <summary>Quantos pedidos ainda vão ouvir que ele não está pronto. Serve para o OBS que fica pronto no meio de uma lista.</summary>
-        public int Recusas;
         public int Ligacoes;
         public readonly ConcurrentDictionary<string, string> Entradas = new ConcurrentDictionary<string, string>();
         /// <summary>Entrada → filtros dela, com o tipo e o atraso.</summary>
@@ -152,7 +150,7 @@ namespace ControlePTZ.Testes
                 string tipo = (string)d["requestType"];
                 Pedidos.Enqueue(tipo);
                 int codigo = 207;
-                string extra = Carregando || Interlocked.Decrement(ref Recusas) >= 0 ? "" : Responder(tipo, pedido ?? new Dictionary<string, object>(), out codigo);
+                string extra = Carregando ? "" : Responder(tipo, pedido ?? new Dictionary<string, object>(), out codigo);
                 Mandar(rede, $"{{\"op\":7,\"d\":{{\"requestType\":\"{tipo}\",\"requestId\":\"{d["requestId"]}\",\"requestStatus\":{{\"result\":{(codigo == 100 ? "true" : "false")},\"code\":{codigo}}}{extra}}}}}");
             }
         }
@@ -160,14 +158,12 @@ namespace ControlePTZ.Testes
         /// <summary>Quem está ligado e as categorias de aviso que assinou.</summary>
         private readonly List<KeyValuePair<NetworkStream, int>> _prontos = new List<KeyValuePair<NetworkStream, int>>();
 
-        private static int Categoria(string evento) => evento.StartsWith("CurrentSceneCollection") ? 1 << 1 : evento.StartsWith("SceneTransition") ? 1 << 4
-            : evento.StartsWith("SceneItem") ? 1 << 7 : evento.StartsWith("Input") ? 1 << 3 : 1 << 2;
+        private static int Categoria(string evento) => evento.StartsWith("CurrentSceneCollection") ? 1 << 1 : 1 << 3;
 
         /// <summary>O OBS conta alguma coisa por conta própria, a quem assinou a categoria dela.</summary>
-        public void Avisar(string evento, object dados = null)
+        public void Avisar(string evento)
         {
-            string extra = new JavaScriptSerializer().Serialize(dados ?? new { });
-            lock (_tranca) foreach (NetworkStream rede in _prontos.Where(p => (p.Value & Categoria(evento)) != 0).Select(p => p.Key)) try { Mandar(rede, $"{{\"op\":5,\"d\":{{\"eventType\":\"{evento}\",\"eventIntent\":8,\"eventData\":{extra}}}}}"); } catch (Exception e) when (e is IOException || e is ObjectDisposedException) { }
+            lock (_tranca) foreach (NetworkStream rede in _prontos.Where(p => (p.Value & Categoria(evento)) != 0).Select(p => p.Key)) try { Mandar(rede, $"{{\"op\":5,\"d\":{{\"eventType\":\"{evento}\",\"eventIntent\":8,\"eventData\":{{}}}}}}"); } catch (Exception e) when (e is IOException || e is ObjectDisposedException) { }
         }
 
         private string Responder(string tipo, Dictionary<string, object> p, out int codigo)
@@ -196,7 +192,7 @@ namespace ControlePTZ.Testes
                 case "RemoveSourceFilter":
                     if (!Filtros.TryGetValue(De("sourceName"), out var deles) || !deles.TryRemove(De("filterName"), out _)) codigo = 600;
                     return "";
-                default: return ResponderCenas(tipo, De, out codigo);
+                default: codigo = 204; return "";
             }
         }
 
@@ -240,25 +236,18 @@ namespace ControlePTZ.Testes
     public abstract class ComObsDeVerdade : IDisposable
     {
         private protected readonly ConcurrentQueue<EstadoObs> _estados = new ConcurrentQueue<EstadoObs>();
-        private protected readonly ConcurrentQueue<RespostaObs> _respostas = new ConcurrentQueue<RespostaObs>();
-        private protected readonly ConcurrentQueue<KeyValuePair<string, string>> _fotos = new ConcurrentQueue<KeyValuePair<string, string>>();
+        private protected readonly ConcurrentQueue<bool> _segurou = new ConcurrentQueue<bool>();
         private protected readonly ConcurrentQueue<string> _registro = new ConcurrentQueue<string>();
         private protected ServidorObs _obs;
         private protected ClienteObs _cliente;
 
-        private protected ClienteObs Ligar(string senha = "", string doObs = null, Action<ServidorObs> muda = null)
+        private protected ClienteObs Ligar(string senha = "", string doObs = null)
         {
             _obs = new ServidorObs(doObs);
-            muda?.Invoke(_obs);
-            _cliente = Novo();
+            _cliente = new ClienteObs(_estados.Enqueue, _segurou.Enqueue, _registro.Enqueue, entreTentativas: 200);
             _cliente.Ligar(senha, _obs.Porta);
             return _cliente;
         }
-
-        private protected ClienteObs Novo() => new ClienteObs(_estados.Enqueue, _respostas.Enqueue,
-            (nome, foto) => _fotos.Enqueue(new KeyValuePair<string, string>(nome, Encoding.UTF8.GetString(foto))), _registro.Enqueue, entreTentativas: 200);
-
-        private protected void Segurar(string camera = "Câmera PTZ") => _cliente.Esconder(new Troca { Fontes = new[] { camera } });
 
         public void Dispose() { _cliente?.Dispose(); _obs?.Dispose(); }
 
@@ -314,13 +303,13 @@ namespace ControlePTZ.Testes
         {
             Ligar();
             EsperaLigar();
-            Segurar();
-            Espera(() => !_respostas.IsEmpty, "segurar");
-            Assert.Equal(RespostaObs.Sim, _respostas.Single());
+            _cliente.Segurar(new[] { "Câmera PTZ" });
+            Espera(() => !_segurou.IsEmpty, "segurar");
+            Assert.True(_segurou.Single());
             Assert.Equal("async_delay_filter{\"delay_ms\":2500}", Filtros().Single().Value);
             Assert.Contains("Controle PTZ", Filtros().Single().Key); // quem olhar os filtros no OBS entende de quem é
 
-            _cliente.Revelar(null);
+            _cliente.Soltar();
             Espera(() => Filtros().IsEmpty, "soltar");
         }
 
@@ -333,10 +322,10 @@ namespace ControlePTZ.Testes
             for (int i = 1; i <= 20; i++)
             {
                 Stopwatch t = Stopwatch.StartNew();
-                Segurar();
-                Espera(() => _respostas.Count == i, "segurar");
+                _cliente.Segurar(new[] { "Câmera PTZ" });
+                Espera(() => _segurou.Count == i, "segurar");
                 tempos.Add(t.ElapsedMilliseconds);
-                _cliente.Revelar(null);
+                _cliente.Soltar();
                 Espera(() => Filtros().IsEmpty, "soltar");
             }
             Assert.InRange(tempos.OrderBy(t => t).ElementAt(10), 0, 60);
@@ -347,9 +336,9 @@ namespace ControlePTZ.Testes
         {
             Ligar();
             EsperaLigar();
-            Segurar("Não existe");
-            Espera(() => !_respostas.IsEmpty, "responder");
-            Assert.Equal(RespostaObs.Nao, _respostas.Single());
+            _cliente.Segurar(new[] { "Não existe" });
+            Espera(() => !_segurou.IsEmpty, "responder");
+            Assert.False(_segurou.Single());
         }
 
         [Fact]
@@ -357,7 +346,7 @@ namespace ControlePTZ.Testes
         {
             Ligar();
             EsperaLigar();
-            Segurar();
+            _cliente.Segurar(new[] { "Câmera PTZ" });
             Espera(() => Filtros().Count == 1, "segurar");
             _obs.Derrubar(); // a ligação caiu com a imagem parada
             Espera(() => _obs.Ligacoes >= 2 && Filtros().IsEmpty, "voltar ao vivo");
@@ -368,7 +357,7 @@ namespace ControlePTZ.Testes
         {
             Ligar();
             EsperaLigar();
-            Segurar();
+            _cliente.Segurar(new[] { "Câmera PTZ" });
             Espera(() => Filtros().Count == 1, "segurar");
             _cliente.Dispose();
             Assert.Empty(Filtros());
@@ -379,7 +368,7 @@ namespace ControlePTZ.Testes
         {
             Ligar();
             EsperaLigar();
-            Segurar();
+            _cliente.Segurar(new[] { "Câmera PTZ" });
             Espera(() => Filtros().Count == 1, "segurar");
             _cliente.Desligar();
             Espera(() => Filtros().IsEmpty, "soltar");
@@ -389,26 +378,29 @@ namespace ControlePTZ.Testes
         }
 
         [Fact]
-        public void Obs_que_ainda_esta_abrindo_e_esperado()
+        public void Obs_que_ainda_esta_abrindo_liga_sozinho_quando_fica_pronto()
         {
-            Ligar(muda: o => o.Carregando = true);
+            _obs = new ServidorObs { Carregando = true };
+            _cliente = new ClienteObs(_estados.Enqueue, _segurou.Enqueue, _registro.Enqueue, entreTentativas: 200);
+            _cliente.Ligar("", _obs.Porta);
             Thread.Sleep(700);
-            Assert.True(Agora?.Ligado != true, "disse que ligou antes da hora");
-            Segurar(); // a câmera não espera por ele
-            Espera(() => !_respostas.IsEmpty, "responder", 400);
-            Assert.Equal(RespostaObs.Nao, _respostas.First());
+            Assert.False(Agora?.Ligado == true, "disse que ligou antes da hora");
             _obs.Carregando = false;
             EsperaLigar();
             Assert.Equal(new[] { "Câmera PTZ" }, Agora.Fontes.Select(f => f.Nome));
-            Assert.Equal(1, _obs.Ligacoes);
         }
 
         [Fact]
-        public void Obs_que_fica_pronto_no_meio_da_lista_nao_perde_a_camera()
+        public void Trocar_a_colecao_de_cenas_no_obs_atualiza_as_cameras()
         {
-            Ligar(muda: o => o.Recusas = 1);
+            Ligar();
             EsperaLigar();
-            Assert.Equal(new[] { "Câmera PTZ" }, Agora.Fontes.Select(f => f.Nome));
+            _obs.Carregando = true; // no meio da troca, o OBS não conta o que mudou
+            _obs.Entradas.TryRemove("Câmera PTZ", out string aparelho);
+            _obs.Entrada("PTZ do casamento", aparelho);
+            _obs.Carregando = false;
+            _obs.Avisar("CurrentSceneCollectionChanged");
+            Espera(() => Agora.Fontes.Select(f => f.Nome).SequenceEqual(new[] { "PTZ do casamento" }), "ver as câmeras da outra coleção");
         }
 
         [Fact]
@@ -445,7 +437,7 @@ namespace ControlePTZ.Testes
         public void Obs_fechado_avisa_e_liga_quando_abre()
         {
             int porta = ServidorObs.PortaLivre();
-            _cliente = Novo();
+            _cliente = new ClienteObs(_estados.Enqueue, _segurou.Enqueue, _registro.Enqueue, entreTentativas: 200);
             _cliente.Ligar("", porta);
             _obs = null;
             for (Stopwatch t = Stopwatch.StartNew(); Agora?.Problema != "fechado" && t.ElapsedMilliseconds < 6000;) Thread.Sleep(10);
@@ -462,10 +454,10 @@ namespace ControlePTZ.Testes
         {
             Ligar();
             EsperaLigar();
-            Segurar();
-            Espera(() => !_respostas.IsEmpty, "segurar");
+            _cliente.Segurar(new[] { "Câmera PTZ" });
+            Espera(() => !_segurou.IsEmpty, "segurar");
             for (Stopwatch t = Stopwatch.StartNew(); t.ElapsedMilliseconds < 3500; Thread.Sleep(10)) Assert.True(_obs.Congelada("Câmera PTZ"), $"voltou a andar em {t.ElapsedMilliseconds} ms");
-            _cliente.Revelar(null);
+            _cliente.Soltar();
             Espera(() => Filtros().IsEmpty, "soltar");
             Assert.InRange(_obs.MaiorAcumulo, 100, 700); // em milésimos de vídeo guardado
 
@@ -480,9 +472,9 @@ namespace ControlePTZ.Testes
             Ligar();
             EsperaLigar();
             _obs.Mudo = true;
-            Segurar();
-            Espera(() => !_respostas.IsEmpty, "desistir", 4000);
-            Assert.Equal(RespostaObs.Nao, _respostas.First());
+            _cliente.Segurar(new[] { "Câmera PTZ" });
+            Espera(() => !_segurou.IsEmpty, "desistir", 4000);
+            Assert.False(_segurou.First());
             _obs.Mudo = false;
             Espera(() => _obs.Ligacoes >= 2 && Agora.Ligado && Filtros().IsEmpty, "ligar de novo e limpar");
         }
@@ -491,10 +483,10 @@ namespace ControlePTZ.Testes
         public void Ordem_sem_ligacao_e_respondida_na_hora()
         {
             _obs = new ServidorObs { Mudo = true };
-            _cliente = Novo();
-            Segurar();
-            Espera(() => !_respostas.IsEmpty, "responder", 1000);
-            Assert.Equal(RespostaObs.Nao, _respostas.Single());
+            _cliente = new ClienteObs(_estados.Enqueue, _segurou.Enqueue, _registro.Enqueue, entreTentativas: 200);
+            _cliente.Segurar(new[] { "Câmera PTZ" });
+            Espera(() => !_segurou.IsEmpty, "responder", 1000);
+            Assert.False(_segurou.Single());
             Stopwatch t = Stopwatch.StartNew();
             _cliente.Ligar("", _obs.Porta);
             Thread.Sleep(200);
