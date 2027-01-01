@@ -52,7 +52,9 @@ namespace ControlePTZ.Motor
             MedirLeitura();
             yield return 200;
 
-            Etapa(0.05, "Girando para os lados");
+            Etapa(0.05, "Vendo como ela anda");
+            foreach (int ms in DescobrirComoAnda()) yield return ms;
+            Etapa(0.1, "Girando para os lados");
             foreach (int ms in TestarEixo(Eixo.Pan, "Lados", 0.5)) yield return ms;
             Etapa(0.25, "Subindo e descendo");
             foreach (int ms in TestarEixo(Eixo.Tilt, "Cima e baixo", 0.5)) yield return ms;
@@ -83,8 +85,34 @@ namespace ControlePTZ.Motor
             Etapa(0.93, "Voltando para onde estava");
             _mov.Ir(origem, _agora);
             foreach (int ms in Chegar()) yield return ms;
-            if (_mov.PorPosicao) Medida("as setas passaram a andar por posição, porque a câmera não informa onde parou");
+            if (_mov.PorPosicao) Medida("as setas andam por posição, porque a câmera aceita o comando de girar e não sai do lugar");
             Etapa(1, "Pronto");
+        }
+
+        /// <summary>
+        /// Há câmera que aceita o comando de girar e não sai do lugar. O programa só nota isso depois de segurar um pouco,
+        /// e as medidas precisam valer para o jeito que funciona.
+        /// </summary>
+        private IEnumerable<int> DescobrirComoAnda()
+        {
+            Recursos r = _camera.Recursos;
+            if (_mov.AndaPorPosicao != null || (r.Pan == null && r.Tilt == null)) yield break;
+            bool lados = r.Pan != null;
+            double forca = 0.5 * SentidoLivre(lados ? Eixo.Pan : Eixo.Tilt);
+            for (int t = 0; t < 5000 && _mov.AndaPorPosicao == null; t += 100)
+            {
+                _mov.Mover(lados ? forca : 0, lados ? 0 : forca, 0, _agora);
+                yield return 100;
+            }
+            _mov.Parar(_agora);
+            yield return 900;
+        }
+
+        /// <summary>Para onde há espaço: perto do fim do curso, a câmera não teria como andar.</summary>
+        private int SentidoLivre(Eixo eixo)
+        {
+            Faixa faixa = _camera.Recursos.FaixaDe(eixo);
+            return faixa != null && Ler(eixo) > faixa.Max - (faixa.Max - faixa.Min) * 0.2 ? -1 : 1;
         }
 
         private IEnumerable<int> TestarEixo(Eixo eixo, string nome, double forca)
@@ -94,7 +122,7 @@ namespace ControlePTZ.Motor
             bool porVelocidade = (eixo == Eixo.Pan ? r.VelocidadePan : r.VelocidadeTilt) > 0;
             if (faixa == null && !porVelocidade) { Linha($"❌ {nome}: esta câmera não tem este movimento por esta conexão."); yield break; }
 
-            int primeiro = faixa != null && Ler(eixo) > faixa.Max - (faixa.Max - faixa.Min) * 0.2 ? -1 : 1;
+            int primeiro = SentidoLivre(eixo);
             var andou = new List<int?>();
             foreach (int sentido in new[] { primeiro, -primeiro })
             {

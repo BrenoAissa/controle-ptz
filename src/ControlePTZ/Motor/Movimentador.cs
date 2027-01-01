@@ -103,6 +103,9 @@ namespace ControlePTZ.Motor
         /// </summary>
         public bool PorPosicao { get; private set; }
 
+        /// <summary>Como a câmera mostrou que anda: por posição ou com o comando de girar. Nulo enquanto ela não andou.</summary>
+        public bool? AndaPorPosicao => _pan.Provas > 0 || _tilt.Provas > 0 ? PorPosicao : (bool?)null;
+
         /// <summary>A câmera aceitou as ordens de todos os jeitos e não saiu do lugar.</summary>
         public bool Desobedeceu { get; private set; }
 

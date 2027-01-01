@@ -18,12 +18,12 @@ namespace ControlePTZ.Testes
         private MotorCamera _motor;
         private readonly bool _pastaPropria;
 
-        public Aplicativo(PastaTemporaria pasta = null, Action<Recursos> muda = null, string chave = "usb-1111-2222", bool ligada = true)
+        public Aplicativo(PastaTemporaria pasta = null, Action<Recursos> muda = null, string chave = "usb-1111-2222", bool ligada = true, Func<ICamera, Func<long>, ICamera> monta = null)
         {
             _pastaPropria = pasta == null;
             Pasta = pasta ?? new PastaTemporaria();
             Tomadas = new Tomadas(() => Agora);
-            Tomadas.Ligar("PTZ da igreja", chave, () => muda == null ? (ICamera)new CameraSimulada(() => Agora) : new ComRecursos(new CameraSimulada(() => Agora), () => Agora, muda)).Ligado = ligada;
+            Tomadas.Ligar("PTZ da igreja", chave, () => monta != null ? monta(new CameraSimulada(() => Agora), () => Agora) : muda == null ? (ICamera)new CameraSimulada(() => Agora) : new ComRecursos(new CameraSimulada(() => Agora), () => Agora, muda)).Ligado = ligada;
             Abrir();
         }
 
@@ -909,6 +909,56 @@ namespace ControlePTZ.Testes
                 for (int i = 0; i < 8; i++) { a.Tela("joystick", x => { x.X = -1; x.Y = 0; }); a.Esperar(100); }
                 a.Esperar(1000);
                 Assert.True(a.Pan > pan + 5, "pan " + a.Pan);
+            }
+        }
+
+        /// <summary>Gira normalmente e ignora a posição: o contrário da câmera da igreja.</summary>
+        private sealed class IgnoraAPosicao : Gravadora
+        {
+            public IgnoraAPosicao(ICamera dentro, Func<long> agora) : base(dentro, agora) { }
+            public override void Apontar(Eixo eixo, int valor) { if (eixo == Eixo.Zoom) base.Apontar(eixo, valor); }
+        }
+
+        private static string[] SabeQueSoAndaPorPosicao(Aplicativo a) => a.Pedidos.Last(p => p.Tipo == "abrir").PorPosicao;
+
+        [Fact]
+        public void Como_a_camera_anda_fica_guardado_de_um_dia_para_o_outro()
+        {
+            using (var pasta = new PastaTemporaria())
+            {
+                using (var a = new Aplicativo(pasta, monta: (c, t) => new IgnoraOGiro(c, t)))
+                {
+                    Assert.Empty(SabeQueSoAndaPorPosicao(a));
+                    a.Toque(Tecla.Direita, 4000); a.Esperar(1500);
+                    a.Central.Encerrar();
+                }
+                using (var a = new Aplicativo(pasta, monta: (c, t) => new IgnoraOGiro(c, t)))
+                {
+                    Assert.Equal(new[] { "usb-1111-2222" }, SabeQueSoAndaPorPosicao(a));
+                    a.Toque(Tecla.Direita, 300); a.Esperar(1000);
+                    Assert.InRange(a.Pan, 4, 9);
+                }
+                using (var a = new Aplicativo(pasta, monta: (c, t) => new IgnoraAPosicao(c, t))) // mudou de ideia: agora só gira
+                {
+                    a.Toque(Tecla.Direita, 5000); a.Esperar(1500);
+                    Assert.True(a.Pan > 5, "pan " + a.Pan);
+                    a.Central.Encerrar();
+                }
+                using (var a = new Aplicativo(pasta)) Assert.Empty(SabeQueSoAndaPorPosicao(a));
+            }
+        }
+
+        [Fact]
+        public void Escolher_a_camera_de_novo_na_lista_faz_descobrir_outra_vez_como_ela_anda()
+        {
+            using (var a = new Aplicativo(monta: (c, t) => new IgnoraOGiro(c, t)))
+            {
+                a.Toque(Tecla.Direita, 4000); a.Esperar(1500);
+                a.TrocarMotor();
+                Assert.Equal(new[] { "usb-1111-2222" }, SabeQueSoAndaPorPosicao(a));
+                a.Esperar(500);
+                a.Tela("camera", x => x.V = "usb:usb-1111-2222");
+                Assert.Empty(SabeQueSoAndaPorPosicao(a));
             }
         }
 

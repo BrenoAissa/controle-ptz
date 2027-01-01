@@ -34,6 +34,8 @@ namespace ControlePTZ.Nucleo
         public Dictionary<string, string> Imagem { get; set; } = new Dictionary<string, string>();
         /// <summary>Modelo da câmera → eixos em que a seta sai ao contrário: "x", "y" ou "xy".</summary>
         public Dictionary<string, string> Trocados { get; set; } = new Dictionary<string, string>();
+        /// <summary>Modelos que aceitam o comando de girar e não saem do lugar: neles a seta já começa por posição.</summary>
+        public List<string> PorPosicao { get; set; } = new List<string>();
     }
 
     /// <summary>

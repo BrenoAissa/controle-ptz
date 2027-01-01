@@ -452,6 +452,93 @@ namespace ControlePTZ.Testes
             Assert.False(b.Estado.Testando);
         }
 
+        /// <summary>Aceita o comando de girar e não sai do lugar, como a câmera da igreja.</summary>
+        private static BancadaMotor QueIgnoraOGiro(params string[] jaSabe)
+        {
+            var b = new BancadaMotor(comPtz: false);
+            b.Tomadas.Ligar("PTZ da igreja", "usb-1111-2222", () => new IgnoraOGiro(b.Ptz(), () => b.Agora));
+            b.Pedir("abrir", p => { p.Id = "auto"; p.PorPosicao = jaSabe; });
+            b.Esperar(500);
+            return b;
+        }
+
+        private static int ToqueCurto(BancadaMotor b, int sentido)
+        {
+            int antes = b.Pan;
+            b.Segurar(sentido, 0, 300);
+            b.Pedir("parar");
+            b.Esperar(1000);
+            return (b.Pan - antes) * sentido;
+        }
+
+        [Fact]
+        public void Camera_que_ignora_o_giro_responde_no_primeiro_toque_quando_o_painel_ja_sabe()
+        {
+            Assert.Equal(0, ToqueCurto(QueIgnoraOGiro(), 1)); // sem saber, o primeiro toque se perde
+            Assert.InRange(ToqueCurto(QueIgnoraOGiro("usb-1111-2222"), 1), 10, 25);
+            Assert.Equal(0, ToqueCurto(QueIgnoraOGiro("usb-3333-4444"), 1)); // isso vale para outra câmera
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void Conta_ao_painel_como_a_camera_anda(bool ignoraOGiro)
+        {
+            BancadaMotor b = ignoraOGiro ? QueIgnoraOGiro() : Conectada();
+            Assert.Null(b.Estado.PorPosicao);
+            b.Segurar(0.5, 0, 4000);
+            b.Pedir("parar");
+            b.Esperar(1500);
+            Assert.Equal(ignoraOGiro, b.Estado.PorPosicao);
+        }
+
+        [Fact]
+        public void Cabo_que_soltou_e_voltou_nao_faz_esquecer_como_a_camera_anda()
+        {
+            BancadaMotor b = QueIgnoraOGiro();
+            b.Segurar(0.5, 0, 4000);
+            b.Pedir("parar");
+            b.Esperar(1500);
+            b.Tomadas.Aparelhos[0].Ligado = false;
+            b.Esperar(5000);
+            Assert.False(b.Estado.Conectada);
+            b.Tomadas.Aparelhos[0].Ligado = true;
+            b.Esperar(5000);
+            Assert.True(b.Estado.Conectada);
+            Assert.InRange(ToqueCurto(b, 1), 10, 25);
+        }
+
+        [Fact]
+        public void Teste_da_camera_aprova_a_que_ignora_o_giro_e_anda_por_posicao()
+        {
+            BancadaMotor b = QueIgnoraOGiro();
+            b.Pedir("testar");
+            b.Esperar(90000);
+            string texto = b.Eventos.Last(e => e.Tipo == "teste").Texto;
+            Assert.DoesNotContain("❌", texto);
+            Assert.Contains("✅ Lados", texto);
+            Assert.Contains("✅ Cima e baixo", texto);
+            Assert.Contains("aceita o comando de girar e não sai do lugar", texto);
+            Assert.Equal(new[] { 0, 0 }, new[] { b.Pan, b.Tilt });
+        }
+
+        [Fact]
+        public void Teste_da_camera_chega_ao_fim_e_reprova_a_que_nao_anda_de_jeito_nenhum()
+        {
+            var b = new BancadaMotor(comPtz: false);
+            b.Tomadas.Ligar("PTZ da igreja", "usb-1111-2222", () => new IgnoraOGiro(b.Ptz(), () => b.Agora) { NemPorPosicao = true });
+            b.Pedir("abrir", p => p.Id = "auto");
+            b.Esperar(500);
+            b.Pedir("testar");
+            b.Esperar(120000);
+            Evento fim = b.Eventos.Last(e => e.Tipo == "teste");
+            Assert.False(b.Estado.Testando);
+            Assert.Contains("❌ Lados", fim.Texto);
+            Assert.Contains("❌ Cima e baixo", fim.Texto);
+            Assert.Contains("✅ Zoom", fim.Texto);
+            Assert.Null(b.Estado.PorPosicao);
+        }
+
         [Fact]
         public void Teste_da_camera_reprova_presets_quando_a_posicao_nao_e_informada()
         {

@@ -24,6 +24,8 @@ namespace ControlePTZ.Motor
         private readonly Dictionary<Ajuste, int> _ajustes = new Dictionary<Ajuste, int>();
         private readonly List<Posicao> _historico = new List<Posicao>();
         private readonly HashSet<string> _semMovimento = new HashSet<string>();
+        /// <summary>Câmeras que aceitam o comando de girar e não saem do lugar. O painel guarda isso de um dia para o outro.</summary>
+        private readonly HashSet<string> _porPosicao = new HashSet<string>();
 
         private ICamera _camera;
         private Movimentador _mov;
@@ -60,6 +62,8 @@ namespace ControlePTZ.Motor
                     _preferida = p.Nome;
                     _problema = "Procurando a câmera…";
                     _semMovimento.Clear();
+                    _porPosicao.Clear();
+                    _porPosicao.UnionWith(p.PorPosicao ?? new string[0]);
                     _tentarEm = agora;
                     return;
                 case "listar":
@@ -371,6 +375,7 @@ namespace ControlePTZ.Motor
             {
                 if (_ficouAndando) _mov.PararDeVez(agora);
                 _ficouAndando = false;
+                _mov.Preferir(_porPosicao.Contains(info.Chave));
                 Reaplicar();
                 Reler(agora);
                 LerContraluz();
@@ -387,6 +392,8 @@ namespace ControlePTZ.Motor
         {
             if (_camera == null) return;
             _ficouAndando |= _mov.AndouHaPouco(agora);
+            if (_mov.AndaPorPosicao == true) _porPosicao.Add(_aberta.Chave);
+            else if (_mov.AndaPorPosicao == false) _porPosicao.Remove(_aberta.Chave);
             try { _mov.Parar(0); } catch (CameraException) { }
             _camera.Dispose();
             _camera = null;
@@ -527,7 +534,8 @@ namespace ControlePTZ.Motor
                 Imagem = _imagem,
                 Seguindo = _seguindo,
                 MenuAberto = _menu,
-                Dormindo = _dormindo
+                Dormindo = _dormindo,
+                PorPosicao = _mov.AndaPorPosicao
             };
         }
 

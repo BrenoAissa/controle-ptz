@@ -66,7 +66,10 @@ namespace ControlePTZ.Nucleo
         }
 
         private void AbrirCamera(bool ficouAndando = false) =>
-            _motor(new Pedido { Tipo = "abrir", Id = _config.Camera, Nome = _config.UltimaChave, Liga = ficouAndando });
+            _motor(new Pedido
+            {
+                Tipo = "abrir", Id = _config.Camera, Nome = _config.UltimaChave, Liga = ficouAndando, PorPosicao = _config.PorPosicao.ToArray()
+            });
 
         public void Encerrar()
         {
@@ -523,6 +526,12 @@ namespace ControlePTZ.Nucleo
                     : "Mire com as setas, aperte Gravar e depois o número da cena.");
                 DevolverAjustes();
             }
+            if (nova.PorPosicao != null && nova.PorPosicao != _config.PorPosicao.Contains(nova.Chave))
+            {
+                if (nova.PorPosicao == true) _config.PorPosicao.Add(nova.Chave);
+                else _config.PorPosicao.Remove(nova.Chave);
+                LembrarConfig();
+            }
             if (!nova.Conectada && antes.Conectada)
             {
                 _atual = null;
@@ -548,6 +557,7 @@ namespace ControlePTZ.Nucleo
                 _config.Rede = id;
             }
             _config.Camera = id;
+            _config.PorPosicao.Remove(Chave); // escolher de novo é o jeito de o programa reaprender como ela anda
             _cameras = null;
             LembrarConfig();
             Falar(Procurando);

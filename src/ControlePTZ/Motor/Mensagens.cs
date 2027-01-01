@@ -14,6 +14,8 @@ namespace ControlePTZ.Motor
         public int N { get; set; }
         /// <summary>Em "abrir", quer dizer que a câmera pode ter ficado andando.</summary>
         public bool Liga { get; set; }
+        /// <summary>Em "abrir", as câmeras que o painel já sabe que só andam por posição.</summary>
+        public string[] PorPosicao { get; set; }
         public Posicao Posicao { get; set; }
     }
 
@@ -58,6 +60,8 @@ namespace ControlePTZ.Motor
         public bool Seguindo { get; set; }
         public bool MenuAberto { get; set; }
         public bool Dormindo { get; set; }
+        /// <summary>Como ela mostrou que anda: por posição ou com o comando de girar. Nulo enquanto não andou.</summary>
+        public bool? PorPosicao { get; set; }
     }
 
     public static class Json
