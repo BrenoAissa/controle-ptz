@@ -60,13 +60,13 @@ namespace ControlePTZ.Motor
             foreach (int ms in TestarEixo(Eixo.Pan, "Lados", 0.5)) yield return ms;
             Etapa(0.25, "Subindo e descendo");
             foreach (int ms in TestarEixo(Eixo.Tilt, "Cima e baixo", 0.5)) yield return ms;
-            if (_paradasBoas + _paradasRuins == 0) Linha("⚠️ Parada: veja na imagem se a câmera parou sempre que o movimento acabou.");
-            else Linha(_paradasRuins == 0 ? "✅ Parada: parou em todas as vezes." : $"❌ Parada: continuou andando em {_paradasRuins} de {_paradasRuins + _paradasBoas} vezes.");
+            if (_paradasBoas + _paradasRuins == 0) Linha("[ATENÇÃO] Parada: veja na imagem se a câmera parou sempre que o movimento acabou.");
+            else Linha(_paradasRuins == 0 ? "[OK] Parada: parou em todas as vezes." : $"[FALHOU] Parada: continuou andando em {_paradasRuins} de {_paradasRuins + _paradasBoas} vezes.");
 
             Etapa(0.4, "Procurando o zoom sem parar");
             foreach (int ms in ProcurarSemParar(zoom: true)) yield return ms;
             Etapa(0.45, "Aproximando e abrindo o zoom");
-            if (r.Zoom == null) Linha(r.VelocidadeZoom > 0 ? "⚠️ Zoom: tem comando, mas a câmera não informa o valor." : "❌ Zoom: esta câmera não tem zoom por esta conexão.");
+            if (r.Zoom == null) Linha(r.VelocidadeZoom > 0 ? "[ATENÇÃO] Zoom: tem comando, mas a câmera não informa o valor." : "[FALHOU] Zoom: esta câmera não tem zoom por esta conexão.");
             else
             {
                 double fracao = Movimentador.FracaoDoZoom(r.Zoom, origem.Zoom ?? r.Zoom.Min);
@@ -75,7 +75,7 @@ namespace ControlePTZ.Motor
                 long inicio = _agora;
                 foreach (int ms in Chegar()) yield return ms;
                 int? chegou = Ler(Eixo.Zoom);
-                Linha(Perto(chegou, alvo, r.Zoom) ? $"✅ Zoom: de {origem.Zoom} a {chegou}." : $"❌ Zoom: pedi {alvo} e a câmera ficou em {Mostrar(chegou)}.");
+                Linha(Perto(chegou, alvo, r.Zoom) ? $"[OK] Zoom: de {origem.Zoom} a {chegou}." : $"[FALHOU] Zoom: pedi {alvo} e a câmera ficou em {Mostrar(chegou)}.");
                 Medida($"zoom até {alvo}: {_agora - inicio} ms até a câmera confirmar");
             }
 
@@ -134,8 +134,8 @@ namespace ControlePTZ.Motor
             _mov.ComPressa = false;
             string nome = zoom ? "Zoom sem parar" : "Giro sem parar", comando = zoom ? _mov.ZoomQueAnda : _mov.GiroQueAnda;
             if (comando == null) yield break;
-            if (comando != Movimentador.Nenhum) Linha($"✅ {nome}: funciona ({comando}).");
-            else Linha($"⚠️ {nome}: a câmera não obedeceu a nenhum dos comandos. {(zoom ? "O zoom vai de valor em valor." : "As setas andam em passos curtos. Pelo cabo de rede (VISCA) o giro é contínuo.")}");
+            if (comando != Movimentador.Nenhum) Linha($"[OK] {nome}: funciona ({comando}).");
+            else Linha($"[ATENÇÃO] {nome}: a câmera não obedeceu a nenhum dos comandos. {(zoom ? "O zoom vai de valor em valor." : "As setas andam em passos curtos. Pelo cabo de rede (VISCA) o giro é contínuo.")}");
         }
 
         /// <summary>Para onde há espaço: perto do fim do curso, a câmera não teria como andar.</summary>
@@ -150,7 +150,7 @@ namespace ControlePTZ.Motor
             Recursos r = _camera.Recursos;
             Faixa faixa = r.FaixaDe(eixo);
             bool porVelocidade = (eixo == Eixo.Pan ? r.VelocidadePan : r.VelocidadeTilt) > 0;
-            if (faixa == null && !porVelocidade) { Linha($"❌ {nome}: esta câmera não tem este movimento por esta conexão."); yield break; }
+            if (faixa == null && !porVelocidade) { Linha($"[FALHOU] {nome}: esta câmera não tem este movimento por esta conexão."); yield break; }
 
             int primeiro = SentidoLivre(eixo);
             var andou = new List<int?>();
@@ -174,10 +174,10 @@ namespace ControlePTZ.Motor
                 }
                 Medida($"{nome.ToLowerInvariant()}, sentido {sentido:+0;-0}: antes {Mostrar(antes)}, ao parar {Mostrar(parou)}, depois {Mostrar(depois)}");
             }
-            if (andou[0] == null || andou[1] == null) Linha($"⚠️ {nome}: mandei o comando, mas a câmera não informa a posição. Confira na imagem se ela se mexeu.");
-            else if (andou[0] > 0 && andou[1] > 0) Linha($"✅ {nome}: andou {andou[0]} e voltou {andou[1]}.");
-            else if (andou[0] < 0 && andou[1] < 0) Linha($"❌ {nome}: andou para o lado contrário.");
-            else Linha($"❌ {nome}: a posição quase não mudou ({andou[0]} e {andou[1]}). Veja na imagem se ela se mexeu.");
+            if (andou[0] == null || andou[1] == null) Linha($"[ATENÇÃO] {nome}: mandei o comando, mas a câmera não informa a posição. Confira na imagem se ela se mexeu.");
+            else if (andou[0] > 0 && andou[1] > 0) Linha($"[OK] {nome}: andou {andou[0]} e voltou {andou[1]}.");
+            else if (andou[0] < 0 && andou[1] < 0) Linha($"[FALHOU] {nome}: andou para o lado contrário.");
+            else Linha($"[FALHOU] {nome}: a posição quase não mudou ({andou[0]} e {andou[1]}). Veja na imagem se ela se mexeu.");
         }
 
         private IEnumerable<int> TestarPresets(Posicao origem)
@@ -185,8 +185,8 @@ namespace ControlePTZ.Motor
             Recursos r = _camera.Recursos;
             if (origem.Pan == null && origem.Tilt == null)
             {
-                Linha(r.PresetsNaCamera ? "⚠️ Presets: guardados na memória da câmera. Teste gravando um número."
-                    : "❌ Presets: a câmera não informa a posição pelo USB. Só por VISCA.");
+                Linha(r.PresetsNaCamera ? "[ATENÇÃO] Presets: guardados na memória da câmera. Teste gravando um número."
+                    : "[FALHOU] Presets: a câmera não informa a posição pelo USB. Só por VISCA.");
                 yield break;
             }
             Posicao a = Deslocar(origem, 0.12), b = Deslocar(origem, -0.12);
@@ -202,13 +202,13 @@ namespace ControlePTZ.Motor
             }
             int erro = Math.Max(Diferenca(lidas[0].Pan, lidas[2].Pan), Diferenca(lidas[0].Tilt, lidas[2].Tilt));
             bool foi = Perto(lidas[2].Pan, a.Pan, r.Pan) && Perto(lidas[2].Tilt, a.Tilt, r.Tilt) && !(Perto(lidas[1].Pan, a.Pan, r.Pan) && Perto(lidas[1].Tilt, a.Tilt, r.Tilt));
-            if (!foi) Linha("❌ Presets: a câmera não chegou à posição pedida.");
-            else Linha($"✅ Presets: foi, voltou e parou no mesmo lugar (diferença {erro}).");
+            if (!foi) Linha("[FALHOU] Presets: a câmera não chegou à posição pedida.");
+            else Linha($"[OK] Presets: foi, voltou e parou no mesmo lugar (diferença {erro}).");
         }
 
         private IEnumerable<int> TestarFoco()
         {
-            if (!_camera.Recursos.FocoAutomatico) { Linha("❌ Foco: esta câmera não tem foco automático por esta conexão."); yield break; }
+            if (!_camera.Recursos.FocoAutomatico) { Linha("[FALHOU] Foco: esta câmera não tem foco automático por esta conexão."); yield break; }
             bool? antes = _camera.LerFocoAutomatico();
             _camera.FocoAutomatico(antes == false);
             yield return 300;
@@ -216,13 +216,13 @@ namespace ControlePTZ.Motor
             _camera.FocoAutomatico(antes != false);
             yield return 300;
             bool? depois = _camera.LerFocoAutomatico();
-            Linha(antes != null && trocado == !antes && depois == antes ? "✅ Foco: automático liga e desliga." : "❌ Foco: a câmera não obedeceu a troca para manual.");
+            Linha(antes != null && trocado == !antes && depois == antes ? "[OK] Foco: automático liga e desliga." : "[FALHOU] Foco: a câmera não obedeceu a troca para manual.");
         }
 
         private IEnumerable<int> TestarBrilho()
         {
             Faixa faixa = _camera.Recursos.Brilho;
-            if (faixa == null) { Linha("❌ Brilho: esta câmera não tem brilho por esta conexão."); yield break; }
+            if (faixa == null) { Linha("[FALHOU] Brilho: esta câmera não tem brilho por esta conexão."); yield break; }
             int antes = _camera.LerAjuste(Ajuste.Brilho) ?? faixa.Padrao;
             int passo = Math.Max(Math.Max(1, faixa.Passo), (faixa.Max - faixa.Min) / 14);
             int novo = faixa.Ajustar(antes + passo > faixa.Max ? antes - passo : antes + passo);
@@ -231,7 +231,7 @@ namespace ControlePTZ.Motor
             int? lido = _camera.LerAjuste(Ajuste.Brilho);
             _camera.Ajustar(Ajuste.Brilho, antes);
             yield return 300;
-            Linha(lido == novo && _camera.LerAjuste(Ajuste.Brilho) == antes ? $"✅ Brilho: de {faixa.Min} a {faixa.Max}." : "❌ Brilho: a câmera não guardou o valor.");
+            Linha(lido == novo && _camera.LerAjuste(Ajuste.Brilho) == antes ? $"[OK] Brilho: de {faixa.Min} a {faixa.Max}." : "[FALHOU] Brilho: a câmera não guardou o valor.");
         }
 
         private IEnumerable<int> Chegar()

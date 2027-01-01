@@ -18,7 +18,6 @@ namespace ControlePTZ.Nucleo
 
     public sealed class TeclaPainel
     {
-        public string Emoji { get; set; }
         public string Nome { get; set; }
         /// <summary>livre: sem nome nem posição. vazia: tem nome e falta gravar. pronta: leva a câmera.</summary>
         public string Estado { get; set; }
@@ -58,7 +57,14 @@ namespace ControlePTZ.Nucleo
         public bool Gravando { get; set; }
         public int Velocidade { get; set; }
         public string Mensagem { get; set; }
-        public bool Desfazer { get; set; }
+        /// <summary>A última gravação ainda pode ser desfeita: o número da tecla.</summary>
+        public int? Desfazer { get; set; }
+        /// <summary>Tecla segurada para confirmar. A tela mostra ela enchendo.</summary>
+        public string Enchendo { get; set; }
+        /// <summary>Tecla do lugar para onde a câmera está indo.</summary>
+        public string Destino { get; set; }
+        /// <summary>Janela pequena, só com as cenas.</summary>
+        public bool Compacto { get; set; }
         public bool Fixa { get; set; }
         /// <summary>Problema que continua na tela até ser resolvido.</summary>
         public string Aviso { get; set; }

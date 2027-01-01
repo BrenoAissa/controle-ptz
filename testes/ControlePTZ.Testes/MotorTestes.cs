@@ -546,8 +546,8 @@ namespace ControlePTZ.Testes
             b.Esperar(90000);
             Evento fim = b.Eventos.Last(e => e.Tipo == "teste");
             Assert.True(fim.Certo);
-            Assert.DoesNotContain("❌", fim.Texto);
-            foreach (string item in new[] { "✅ Lados", "✅ Cima e baixo", "✅ Parada", "✅ Zoom", "✅ Presets", "✅ Foco", "✅ Brilho" }) Assert.Contains(item, fim.Texto);
+            Assert.DoesNotContain("[FALHOU]", fim.Texto);
+            foreach (string item in new[] { "[OK] Lados", "[OK] Cima e baixo", "[OK] Parada", "[OK] Zoom", "[OK] Presets", "[OK] Foco", "[OK] Brilho" }) Assert.Contains(item, fim.Texto);
             Assert.Equal(new[] { 20, 5, 200 }, new[] { b.Pan, b.Tilt, b.Zoom });
             Assert.False(b.Estado.Testando);
         }
@@ -615,9 +615,9 @@ namespace ControlePTZ.Testes
             b.Pedir("testar");
             b.Esperar(90000);
             string texto = b.Eventos.Last(e => e.Tipo == "teste").Texto;
-            Assert.DoesNotContain("❌", texto);
-            Assert.Contains("✅ Lados", texto);
-            Assert.Contains("✅ Cima e baixo", texto);
+            Assert.DoesNotContain("[FALHOU]", texto);
+            Assert.Contains("[OK] Lados", texto);
+            Assert.Contains("[OK] Cima e baixo", texto);
             Assert.Contains("aceita o comando de girar e não sai do lugar", texto);
             Assert.Equal(new[] { 0, 0 }, new[] { b.Pan, b.Tilt });
         }
@@ -633,9 +633,9 @@ namespace ControlePTZ.Testes
             b.Esperar(120000);
             Evento fim = b.Eventos.Last(e => e.Tipo == "teste");
             Assert.False(b.Estado.Testando);
-            Assert.Contains("❌ Lados", fim.Texto);
-            Assert.Contains("❌ Cima e baixo", fim.Texto);
-            Assert.Contains("✅ Zoom", fim.Texto);
+            Assert.Contains("[FALHOU] Lados", fim.Texto);
+            Assert.Contains("[FALHOU] Cima e baixo", fim.Texto);
+            Assert.Contains("[OK] Zoom", fim.Texto);
             Assert.Null(b.Estado.PorPosicao);
         }
 
@@ -647,7 +647,7 @@ namespace ControlePTZ.Testes
             b.Pedir("abrir", p => p.Id = "auto"); b.Esperar(500);
             b.Pedir("testar");
             b.Esperar(90000);
-            Assert.Contains("❌ Presets", b.Eventos.Last(e => e.Tipo == "teste").Texto);
+            Assert.Contains("[FALHOU] Presets", b.Eventos.Last(e => e.Tipo == "teste").Texto);
             Assert.DoesNotContain("presets", b.Estado.Tem);
         }
 
@@ -724,7 +724,7 @@ namespace ControlePTZ.Testes
             Assert.Equal(-12, volta.Posicao.Pan);
             Assert.Null(volta.Posicao.Tilt);
             Assert.False(volta.Posicao.FocoAutomatico);
-            Assert.DoesNotContain("\n", Json.Escrever(new Evento { Tipo = "teste", Texto = "linha 1\nlinha 2 ação ✅" }));
+            Assert.DoesNotContain("\n", Json.Escrever(new Evento { Tipo = "teste", Texto = "linha 1\nlinha 2 ação [OK]" }));
         }
     }
 }

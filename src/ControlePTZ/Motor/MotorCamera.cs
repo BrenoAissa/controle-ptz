@@ -46,6 +46,8 @@ namespace ControlePTZ.Motor
         private int? _focoVisto;
         private int _refixacoes;
         private bool _contraluz, _seguindo, _menu, _dormindo;
+        /// <summary>Passos acima ou abaixo do normal.</summary>
+        private int? _brilho;
         /// <summary>A câmera já contou onde está. Ter o controle de posição não garante isso, e sem isso não há cena.</summary>
         private bool _sabeOnde;
         /// <summary>Ela contava onde estava e deixou de responder.</summary>
@@ -85,7 +87,7 @@ namespace ControlePTZ.Motor
                     return;
                 case "ajustarPara":
                     _ajustes[LerAjuste(p.Id)] = p.N;
-                    if (_camera != null) Protegido(agora, () => { Reaplicar(); LerContraluz(); });
+                    if (_camera != null) Protegido(agora, () => { Reaplicar(); LerAjustes(); });
                     return;
             }
             if (_camera == null)
@@ -155,6 +157,10 @@ namespace ControlePTZ.Motor
                     _emitir(new Evento { Tipo = p.Liga ? "leitura" : "chegou", Id = p.Id, Certo = true, N = p.Liga ? 0 : ViagemSemNoticia });
                     break;
                 case "ajustar": AjustarUmPasso(LerAjuste(p.Id), p.N); break;
+                case "ajusteNormal":
+                    Faixa normal = r.FaixaDe(LerAjuste(p.Id));
+                    if (normal != null) Ajustar(LerAjuste(p.Id), normal.Padrao);
+                    break;
                 case "contraluz":
                     if (r.Contraluz == null) break;
                     Ajustar(Ajuste.Contraluz, p.Liga ? r.Contraluz.Max : r.Contraluz.Min);
@@ -285,12 +291,15 @@ namespace ControlePTZ.Motor
             Faixa faixa = _camera.Recursos.FaixaDe(ajuste);
             _camera.Ajustar(ajuste, valor);
             _ajustes[ajuste] = valor;
+            if (ajuste == Ajuste.Brilho) _brilho = PassosDoNormal(faixa, valor);
             _emitir(new Evento
             {
                 Tipo = "ajustado", Id = ajuste.ToString(), Texto = valor.ToString(), Certo = valor > faixa.Min && valor < faixa.Max,
-                N = (int)Math.Round((valor - faixa.Padrao) / (double)PassoDe(faixa))
+                N = PassosDoNormal(faixa, valor)
             });
         }
+
+        private static int PassosDoNormal(Faixa faixa, int valor) => (int)Math.Round((valor - faixa.Padrao) / (double)PassoDe(faixa));
 
         private void MudarImagem(string qual)
         {
@@ -437,15 +446,18 @@ namespace ControlePTZ.Motor
                 if (_jeitos.TryGetValue(info.Chave, out JeitoDaCamera jeito)) _mov.Lembrar(jeito.Giro, jeito.Zoom);
                 Reaplicar();
                 Reler(agora);
-                LerContraluz();
+                LerAjustes();
             });
         }
 
         private JeitoDaCamera Jeito() =>
             _mov.GiroQueAnda == null && _mov.ZoomQueAnda == null ? null : new JeitoDaCamera { Giro = _mov.GiroQueAnda, Zoom = _mov.ZoomQueAnda };
 
-        private void LerContraluz()
+        private void LerAjustes()
         {
+            Faixa brilho = _camera.Recursos.Brilho;
+            int? valor = brilho == null ? null : _camera.LerAjuste(Ajuste.Brilho);
+            _brilho = valor == null ? (int?)null : PassosDoNormal(brilho, valor.Value);
             Faixa contraluz = _camera.Recursos.Contraluz;
             _contraluz = contraluz != null && _camera.LerAjuste(Ajuste.Contraluz) == contraluz.Max;
         }
@@ -596,6 +608,7 @@ namespace ControlePTZ.Motor
                 Testando = _teste != null,
                 FocoAuto = _focoAuto,
                 Contraluz = _contraluz,
+                Brilho = _brilho,
                 Imagem = _imagem,
                 Seguindo = _seguindo,
                 MenuAberto = _menu,

@@ -67,7 +67,8 @@ namespace ControlePTZ.Testes
         public void Desce(Tecla t) => Central.Tecla(t, true);
         public void Sobe(Tecla t) => Central.Tecla(t, false);
         public void Toque(Tecla t, long ms = 80) { Desce(t); Esperar(ms); Sobe(t); }
-        public void Grave(int n) { Toque(Tecla.Dividir); Toque(Tecla.N0 + n); Esperar(200); }
+        /// <summary>Segura o número, que é como se grava também por cima de uma cena pronta.</summary>
+        public void Grave(int n) { Toque(Tecla.Dividir); Toque(Tecla.N0 + n, 900); Esperar(200); }
         public void Tela(string a, Action<AcaoPainel> muda = null) { var x = new AcaoPainel { A = a }; muda?.Invoke(x); Central.Acao(x); }
         public Gravadora Camera => Tomadas.Aparelhos[0].Aberta;
         public int Pan => Camera.Ler(Eixo.Pan).Value;
@@ -95,19 +96,19 @@ namespace ControlePTZ.Testes
                 Assert.True(a.Tela().Gravando);
                 Assert.Equal("Gravar em qual número?", a.Mensagem);
                 a.Toque(Tecla.N4); a.Esperar(200);
-                Assert.Contains("Gravado no 4: 🍞 Ceia", a.Mensagem);
+                Assert.Contains("Gravado no 4: Ceia", a.Mensagem);
                 Assert.False(a.Tela().Gravando);
-                Assert.True(a.Tela().Desfazer);
+                Assert.Equal(4, a.Tela().Desfazer);
                 Assert.Equal("pronta", a.Numero(4).Estado);
 
                 a.Toque(Tecla.Esquerda, 1500);
                 a.Esperar(500);
                 Assert.True(a.Pan < gravado - 5);
                 a.Toque(Tecla.N4);
-                Assert.Contains("Indo para 🍞 Ceia", a.Mensagem);
+                Assert.Contains("Indo para Ceia", a.Mensagem);
                 a.Esperar(4000);
                 Assert.Equal(gravado, a.Pan);
-                Assert.Contains("Em 🍞 Ceia", a.Mensagem);
+                Assert.Contains("Em Ceia", a.Mensagem);
                 Assert.True(a.Numero(4).Atual);
             }
         }
@@ -271,7 +272,7 @@ namespace ControlePTZ.Testes
                 a.Toque(Tecla.Direita, 900); a.Esperar(1000);
                 a.Grave(1);
                 a.Tela("desfazer");
-                Assert.False(a.Tela().Desfazer);
+                Assert.Null(a.Tela().Desfazer);
                 a.Toque(Tecla.N1); a.Esperar(4000);
                 Assert.Equal(0, a.Pan);
             }
@@ -400,7 +401,7 @@ namespace ControlePTZ.Testes
             {
                 a.Toque(Tecla.Direita, 1000); a.Esperar(1000);
                 int longe = a.Pan;
-                a.Toque(Tecla.Enter); a.Esperar(4000);
+                a.Toque(Tecla.Enter, 900); a.Esperar(4000);
                 Assert.Equal(0, a.Pan);
                 Assert.Equal("No centro", a.Mensagem);
                 a.Toque(Tecla.Virgula); a.Esperar(4000);
@@ -464,7 +465,7 @@ namespace ControlePTZ.Testes
         }
 
         [Fact]
-        public void Trocar_nome_e_emoji_fica_guardado()
+        public void Trocar_o_nome_fica_guardado()
         {
             using (var pasta = new PastaTemporaria())
             {
@@ -474,13 +475,12 @@ namespace ControlePTZ.Testes
                     a.Toque(Tecla.N9);
                     Assert.Equal(9, a.Tela().Selecionada);
                     a.Tela("nome", x => x.V = "Oração");
-                    a.Tela("emoji", x => x.V = "🙏");
                     a.Tela("editar");
                     Assert.DoesNotContain(a.Pedidos, p => p.Tipo == "ler");
                 }
                 using (var a = new Aplicativo(pasta))
                 {
-                    Assert.Equal(new[] { "Oração", "🙏", "vazia" }, new[] { a.Numero(9).Nome, a.Numero(9).Emoji, a.Numero(9).Estado });
+                    Assert.Equal(new[] { "Oração", "vazia" }, new[] { a.Numero(9).Nome, a.Numero(9).Estado });
                 }
             }
         }
@@ -605,7 +605,7 @@ namespace ControlePTZ.Testes
                 Assert.True(a.Tela().Teste.Rodando);
                 a.Esperar(90000);
                 Assert.False(a.Tela().Teste.Rodando);
-                Assert.Contains("✅ Presets", a.Tela().Teste.Relatorio);
+                Assert.Contains("[OK] Presets", a.Tela().Teste.Relatorio);
             }
         }
 
@@ -833,12 +833,11 @@ namespace ControlePTZ.Testes
         }
 
         [Fact]
-        public void Emoji_aparece_so_no_nome_das_cenas()
+        public void Nada_do_que_o_programa_diz_tem_emoji()
         {
             using (var a = new Aplicativo(muda: ComFuncoes))
             {
-                string[] dasCenas = a.Tela().Teclas.Where(t => t.Emoji != null).Select(t => t.Emoji).ToArray();
-                var falas = new HashSet<string>();
+                var falas = new HashSet<string>(a.Tela().Teclas.Select(t => t.Nome ?? ""));
                 void Ouvir(int ms = 0) { falas.Add(a.Mensagem); if (ms > 0) { a.Esperar(ms); falas.Add(a.Mensagem); } }
 
                 Ouvir();
@@ -851,9 +850,10 @@ namespace ControlePTZ.Testes
                 a.Tela("editar"); a.Toque(Tecla.N1); Ouvir(); a.Tela("apagar"); Ouvir(); a.Tela("desfazer"); Ouvir(); a.Tela("editar");
                 a.Central.DefinirModo(false); Ouvir(); a.Central.DefinirModo(true); Ouvir();
                 a.Esperar(10000); a.Tela("testar"); a.Esperar(60000); Ouvir();
+                falas.Add(a.Tela().Teste.Relatorio);
 
                 Assert.True(falas.Count > 20, string.Join(" | ", falas));
-                Assert.DoesNotContain(falas, f => System.Text.RegularExpressions.Regex.IsMatch(dasCenas.Aggregate(f, (x, e) => x.Replace(e, "")), @"[\u2190-\u21FF\u2300-\u27BF\u2B00-\u2BFF\uFE0F]|[\uD83C-\uD83E][\uDC00-\uDFFF]"));
+                Assert.DoesNotContain(falas, f => System.Text.RegularExpressions.Regex.IsMatch(f, @"[\u2190-\u21FF\u2300-\u27BF\u2B00-\u2BFF\uFE0F]|[\uD83C-\uD83E][\uDC00-\uDFFF]"));
             }
         }
 

@@ -27,22 +27,30 @@ A luz do Num Lock mostra de quem é o teclado. Acesa, o teclado numérico e as s
 | Tecla | O que faz |
 |---|---|
 | 0 a 9 | Levam a câmera até a cena |
-| / | Gravar. Fica aceso, e o próximo número guarda a posição atual, com botão para desfazer |
+| / | Gravar. Fica aceso, e o próximo número guarda a posição atual. Se o número já tem uma cena, segure ele até a tecla encher |
 | Setas | Movem a câmera enquanto estão seguradas |
 | Shift com as setas | Movem bem devagar |
 | + e − do teclado numérico, ou a roda do mouse sobre o painel | Zoom |
-| Enter do teclado numérico | Centro, com o zoom aberto |
+| Enter do teclado numérico, segurado | Centro, com o zoom aberto |
 | Vírgula do teclado numérico | Volta para onde a câmera estava antes |
 | * | Foco automático ou fixo. Só esta tecla e o botão mudam o foco: trocar de cena ou dar zoom não mexe nele |
 
 Combinações com Ctrl, Alt ou a tecla Windows continuam indo para os outros programas.
+
+Gravar por cima e ir ao centro pedem a tecla segurada porque um toque sem querer estragaria a live. Uma gravação pode ser desfeita por 2 minutos, no botão ao lado do visor. Enquanto a câmera vai para uma cena, a tecla dela fica piscando.
+
+## Modo compacto
+
+O último botão do alto encolhe a janela. Ela fica só com as cenas e por cima do OBS, e volta ao tamanho de antes no mesmo botão.
+
+![Janela compacta com as dez cenas, no tema claro e no escuro](docs/compacto.png)
 
 ## Primeira vez
 
 1. Ligue a câmera, abra o programa e espere o nome dela aparecer no alto do painel.
 2. Clique no nome e em "Testar…". A câmera se mexe sozinha por cerca de um minuto. Vale repetir com o OBS aberto.
 3. Enquadre cada lugar, aperte Gravar e depois o número da cena. Pelo USB, a direção é guardada em graus inteiros, então a câmera pode dar um pequeno ajuste nessa hora. O quadro que aparece depois dele é o que vai se repetir.
-4. Clique no lápis para trocar nomes e emojis.
+4. Clique no lápis para trocar os nomes.
 
 Se as setas saírem ao contrário, como em uma câmera presa de cabeça para baixo, clique no nome da câmera e use os botões ⇄ e ⇅.
 

@@ -8,13 +8,12 @@ namespace ControlePTZ.Nucleo
 {
     public sealed class Cena
     {
-        public string Emoji { get; set; }
         public string Nome { get; set; }
     }
 
     public sealed class Presets
     {
-        /// <summary>Número da tecla → nome e emoji.</summary>
+        /// <summary>Número da tecla → nome. Os arquivos até a 1.2 têm também um emoji, que é ignorado.</summary>
         public Dictionary<string, Cena> Cenas { get; set; } = new Dictionary<string, Cena>();
 
         /// <summary>Modelo da câmera → número da tecla → posição. Outra câmera tem outros números.</summary>
@@ -53,6 +52,8 @@ namespace ControlePTZ.Nucleo
         /// <summary>Modelo da câmera → o comando que a faz girar, e dar zoom, sem parar a cada passo.</summary>
         public Dictionary<string, JeitoDaCamera> Jeitos { get; set; } = new Dictionary<string, JeitoDaCamera>();
         public ConfigObs Obs { get; set; }
+        /// <summary>Janela pequena, só com as cenas.</summary>
+        public bool Compacto { get; set; }
     }
 
     /// <summary>

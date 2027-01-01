@@ -19,15 +19,14 @@ namespace ControlePTZ.Testes
         public void Dispose() => _pasta.Dispose();
 
         private Armazem Abrir() => new Armazem(_pasta.Caminho);
-        private static Presets Com(string nome) { var p = new Presets(); p.Cenas["1"] = new Cena { Nome = nome, Emoji = "🎤" }; return p; }
+        private static Presets Com(string nome) { var p = new Presets(); p.Cenas["1"] = new Cena { Nome = nome }; return p; }
 
         [Fact]
-        public void O_que_foi_gravado_volta_igual_com_acento_e_emoji()
+        public void O_que_foi_gravado_volta_igual_com_acento()
         {
             Abrir().Gravar("presets", Com("Púlpito"));
             Cena cena = Abrir().Ler<Presets>("presets").Cenas["1"];
             Assert.Equal("Púlpito", cena.Nome);
-            Assert.Equal("🎤", cena.Emoji);
         }
 
         [Fact]

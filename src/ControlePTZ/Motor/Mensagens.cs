@@ -75,6 +75,8 @@ namespace ControlePTZ.Motor
         /// <summary>Como ela mostrou que anda: por posição ou com o comando de girar. Nulo enquanto não andou.</summary>
         public bool? PorPosicao { get; set; }
         public JeitoDaCamera Jeito { get; set; }
+        /// <summary>Passos acima ou abaixo do normal. Nulo: esta câmera não tem brilho.</summary>
+        public int? Brilho { get; set; }
     }
 
     public static class Json

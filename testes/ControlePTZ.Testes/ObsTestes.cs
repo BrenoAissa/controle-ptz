@@ -118,7 +118,7 @@ namespace ControlePTZ.Testes
                 c.Obs.Demora = demoraDoObs;
                 c.A.Toque(Tecla.N4); c.A.Esperar(300);
                 Assert.True(c.Obs.Parada);
-                Assert.Equal("Indo para 🍞 Ceia, com a imagem parada…", c.A.Mensagem);
+                Assert.Equal("Indo para Ceia, com a imagem parada…", c.A.Mensagem);
                 Assert.True(c.A.Tela().Obs.Parada);
                 c.A.Esperar(7000);
 
@@ -126,7 +126,7 @@ namespace ControlePTZ.Testes
                 Assert.False(c.Obs.Parada);
                 Assert.Equal(new[] { "PTZ" }, c.Obs.Presas);
                 Assert.InRange(c.QuietaAoSoltar, 400, 1100);
-                Assert.Equal("Em 🍞 Ceia", c.A.Mensagem);
+                Assert.Equal("Em Ceia", c.A.Mensagem);
                 Assert.True(c.A.Pan > 40);
             }
         }
@@ -139,7 +139,7 @@ namespace ControlePTZ.Testes
             using (var c = new Culto())
             {
                 c.A.Toque(Tecla.N4); c.A.Esperar(7000);
-                c.A.Toque(tecla); c.A.Esperar(7000);
+                c.A.Toque(tecla, 900); c.A.Esperar(7000);
                 Assert.Equal(2, c.Obs.Seguradas);
                 Assert.Equal(0, c.AndouNoAr);
                 Assert.Equal(0, c.A.Pan);
@@ -162,7 +162,7 @@ namespace ControlePTZ.Testes
                 c.A.Esperar(200);
                 Assert.False(c.Obs.Parada);
                 c.A.Esperar(6000);
-                Assert.Equal("Em 🍞 Ceia", c.A.Mensagem);
+                Assert.Equal("Em Ceia", c.A.Mensagem);
             }
         }
 
@@ -233,7 +233,7 @@ namespace ControlePTZ.Testes
             using (var c = new Culto())
             {
                 c.A.Toque(Tecla.N4);
-                for (int i = 0; i < 700 && c.A.Mensagem != "Em 🍞 Ceia"; i++) c.A.Esperar(10);
+                for (int i = 0; i < 700 && c.A.Mensagem != "Em Ceia"; i++) c.A.Esperar(10);
                 c.A.Toque(Tecla.N1); c.A.Esperar(7000);
                 Assert.Equal(0, c.AndouNoAr);
                 Assert.Equal(0, c.A.Pan);
@@ -327,7 +327,7 @@ namespace ControlePTZ.Testes
                 c.A.Tela("obsSegura");
                 Assert.False(c.A.Tela().Obs.Segura);
                 c.A.Toque(Tecla.N4);
-                Assert.Equal("Indo para 🍞 Ceia…", c.A.Mensagem);
+                Assert.Equal("Indo para Ceia…", c.A.Mensagem);
                 c.A.Esperar(6000);
                 Assert.Equal(0, c.Obs.Seguradas);
                 c.A.Abrir();
@@ -343,7 +343,7 @@ namespace ControlePTZ.Testes
                 Assert.True(c.Obs.Desligado);
                 Assert.False(c.A.Tela().Obs.Configurado);
                 c.A.Toque(Tecla.N4); c.A.Esperar(40);
-                Assert.Equal("Indo para 🍞 Ceia…", c.A.Mensagem);
+                Assert.Equal("Indo para Ceia…", c.A.Mensagem);
                 Assert.Equal(0, c.Obs.Seguradas);
             }
         }
@@ -472,7 +472,7 @@ namespace ControlePTZ.Testes
                 Assert.Equal("senha", c.A.Tela().Obs.Problema);
                 Assert.False(c.A.Tela().Obs.Ligado);
                 c.A.Toque(Tecla.N4); c.A.Esperar(40);
-                Assert.Equal("Indo para 🍞 Ceia…", c.A.Mensagem); // sem ligação, a cena não espera ninguém
+                Assert.Equal("Indo para Ceia…", c.A.Mensagem); // sem ligação, a cena não espera ninguém
             }
         }
     }

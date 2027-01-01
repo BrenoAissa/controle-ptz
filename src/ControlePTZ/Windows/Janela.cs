@@ -22,12 +22,17 @@ namespace ControlePTZ.Windows
         public int Largura { get; set; }
         public int Altura { get; set; }
         public bool Cheia { get; set; }
+        /// <summary>A janela estava no modo compacto, que tem o próprio lugar.</summary>
+        public bool Compacta { get; set; }
+        public LugarDaJanela Pequena { get; set; }
     }
 
     /// <summary>A janela só mostra: quem decide é a <see cref="Central"/>, em outra thread.</summary>
     internal sealed class Janela : Form
     {
         private const int LarguraPadrao = 430, AlturaPadrao = 830, LarguraMinima = 300, AlturaMinima = 330;
+        /// <summary>No modo compacto, a medida é a do miolo, sem a moldura.</summary>
+        private const int LarguraCompacta = 300, AlturaCompacta = 200, MenorLarguraCompacta = 220, MenorAlturaCompacta = 150;
 
         public static readonly uint MensagemMostrar = Nativo.RegisterWindowMessage("ControlePTZ.Mostrar");
 
@@ -42,6 +47,8 @@ namespace ControlePTZ.Windows
         private string _pendente;
         private int _agendado, _quedas;
         private bool _modo = true;
+        private LugarDaJanela _lugar;
+        private bool _compacta;
 
         public Janela(Regente regente, GanchoTeclado gancho, Armazem armazem, Registro registro, string pastaLocal)
         {
@@ -56,10 +63,49 @@ namespace ControlePTZ.Windows
             KeyPreview = false;
             using (Stream icone = Recurso("icone.ico")) Icon = new Icon(icone);
             StartPosition = FormStartPosition.Manual;
-            double escala = Nativo.GetDpiForSystem() / 96.0;
-            MinimumSize = new Size((int)(LarguraMinima * escala), (int)(AlturaMinima * escala));
-            Arrumar(armazem.Ler<LugarDaJanela>("janela"), escala);
+            LugarDaJanela guardado = armazem.Ler<LugarDaJanela>("janela");
+            _lugar = guardado ?? new LugarDaJanela();
+            _compacta = _lugar.Compacta;
+            MinimumSize = MenorTamanho;
+            Arrumar(_compacta ? _lugar.Pequena : guardado);
             _regente.Mudou += AoMudar;
+        }
+
+        private double Escala => (IsHandleCreated ? DeviceDpi : Nativo.GetDpiForSystem()) / 96.0;
+        private Size Ampliar(int largura, int altura) => new Size((int)(largura * Escala), (int)(altura * Escala));
+        private Size MenorTamanho => _compacta ? SizeFromClientSize(Ampliar(MenorLarguraCompacta, MenorAlturaCompacta)) : Ampliar(LarguraMinima, AlturaMinima);
+
+        /// <summary>Troca entre o painel inteiro e o compacto. Cada um volta para onde a pessoa o deixou.</summary>
+        internal void Encolher(bool compacta)
+        {
+            if (compacta == _compacta) return;
+            AnotarLugar();
+            Rectangle antes = Bounds;
+            _compacta = compacta;
+            if (WindowState != FormWindowState.Normal) WindowState = FormWindowState.Normal;
+            MinimumSize = MenorTamanho;
+            Size pequena = SizeFromClientSize(Ampliar(LarguraCompacta, AlturaCompacta));
+            Arrumar(!compacta ? _lugar : _lugar.Pequena
+                ?? new LugarDaJanela { X = antes.Right - pequena.Width, Y = antes.Top, Largura = pequena.Width, Altura = pequena.Height });
+        }
+
+        private void AnotarLugar()
+        {
+            Rectangle r = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+            var agora = new LugarDaJanela { X = r.X, Y = r.Y, Largura = r.Width, Altura = r.Height, Cheia = WindowState == FormWindowState.Maximized };
+            if (_compacta) _lugar.Pequena = agora;
+            else
+            {
+                agora.Pequena = _lugar.Pequena;
+                _lugar = agora;
+            }
+            _lugar.Compacta = _compacta;
+        }
+
+        internal void GuardarLugar()
+        {
+            AnotarLugar();
+            _armazem.Gravar("janela", _lugar);
         }
 
         protected override void OnHandleCreated(EventArgs e)
@@ -88,11 +134,7 @@ namespace ControlePTZ.Windows
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
             base.OnFormClosing(e);
-            Rectangle r = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
-            try
-            {
-                _armazem.Gravar("janela", new LugarDaJanela { X = r.X, Y = r.Y, Largura = r.Width, Altura = r.Height, Cheia = WindowState == FormWindowState.Maximized });
-            }
+            try { GuardarLugar(); }
             catch (Exception x) when (x is IOException || x is UnauthorizedAccessException) { _registro.Escrever("Não guardei o lugar da janela: " + x.Message); }
         }
 
@@ -117,7 +159,7 @@ namespace ControlePTZ.Windows
         public static Stream Recurso(string nome) => Assembly.GetExecutingAssembly().GetManifestResourceStream(nome);
 
         /// <summary>Volta para onde estava, desde que ainda exista um monitor ali.</summary>
-        private void Arrumar(LugarDaJanela lugar, double escala)
+        private void Arrumar(LugarDaJanela lugar)
         {
             Rectangle area = Screen.PrimaryScreen.WorkingArea;
             if (lugar != null)
@@ -131,7 +173,8 @@ namespace ControlePTZ.Windows
                     return;
                 }
             }
-            int largura = Math.Min(area.Width, (int)(LarguraPadrao * escala)), altura = Math.Min(area.Height, (int)(AlturaPadrao * escala));
+            Size padrao = _compacta ? SizeFromClientSize(Ampliar(LarguraCompacta, AlturaCompacta)) : Ampliar(LarguraPadrao, AlturaPadrao);
+            int largura = Math.Min(area.Width, padrao.Width), altura = Math.Min(area.Height, padrao.Height);
             Bounds = new Rectangle(area.Right - largura, area.Top + (area.Height - altura) / 2, largura, altura);
         }
 
@@ -216,9 +259,9 @@ namespace ControlePTZ.Windows
         {
             Interlocked.Exchange(ref _pendente, json);
             _modo = estado.Modo;
-            bool fixa = estado.Fixa;
+            bool compacta = estado.Compacto, fixa = estado.Fixa || compacta;
             if (Interlocked.Exchange(ref _agendado, 1) == 1 || !IsHandleCreated) { if (!IsHandleCreated) _agendado = 0; return; }
-            try { BeginInvoke((Action)(() => { _agendado = 0; if (TopMost != fixa) TopMost = fixa; Mostrar(); })); }
+            try { BeginInvoke((Action)(() => { _agendado = 0; Encolher(compacta); if (TopMost != fixa) TopMost = fixa; Mostrar(); })); }
             catch (InvalidOperationException) { _agendado = 0; }
         }
 

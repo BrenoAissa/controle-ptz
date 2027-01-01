@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Drawing;
 using ControlePTZ.Nucleo;
 using ControlePTZ.Windows;
 using Xunit;
@@ -45,6 +46,38 @@ namespace ControlePTZ.Testes
                 var regente = new Regente(pasta.Caminho, registro); // sem Comecar: nenhum processo nem thread para encerrar
                 using (var janela = new Janela(regente, null, new Armazem(pasta.Caminho), registro, pasta.Caminho))
                     Assert.Equal("Controle PTZ " + typeof(Janela).Assembly.GetName().Version.ToString(3), janela.Text);
+            }
+        }
+
+        [Fact]
+        public void No_modo_compacto_a_janela_encolhe_e_cada_tamanho_volta_para_o_seu_lugar()
+        {
+            using (var pasta = new PastaTemporaria())
+            {
+                var registro = new Registro(pasta.Caminho);
+                Janela Abrir() => new Janela(new Regente(pasta.Caminho, registro), null, new Armazem(pasta.Caminho), registro, pasta.Caminho);
+                var grande = new Rectangle(50, 40, 430, 600);
+                new Armazem(pasta.Caminho).Gravar("janela", new LugarDaJanela { X = 50, Y = 40, Largura = 430, Altura = 600 }); // como a 1.2 guardava
+                using (Janela janela = Abrir())
+                {
+                    Assert.Equal(grande, janela.Bounds);
+                    janela.Encolher(true);
+                    Assert.True(janela.Width < 340 && janela.Height < 260, janela.Bounds.ToString());
+                    Assert.Equal(new Point(grande.Right, grande.Top), new Point(janela.Right, janela.Top)); // no mesmo canto
+
+                    janela.Bounds = new Rectangle(300, 200, 360, 280); // a pessoa arrasta e estica
+                    janela.Encolher(false);
+                    Assert.Equal(grande, janela.Bounds);
+                    janela.Encolher(true);
+                    Assert.Equal(new Rectangle(300, 200, 360, 280), janela.Bounds);
+                    janela.GuardarLugar();
+                }
+                using (Janela janela = Abrir())
+                {
+                    Assert.Equal(new Rectangle(300, 200, 360, 280), janela.Bounds);
+                    janela.Encolher(false);
+                    Assert.Equal(grande, janela.Bounds);
+                }
             }
         }
 

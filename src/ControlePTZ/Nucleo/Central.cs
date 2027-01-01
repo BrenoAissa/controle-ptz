@@ -12,6 +12,9 @@ namespace ControlePTZ.Nucleo
     public sealed class Central
     {
         private const int GravarEsquecido = 20000;
+        /// <summary>O que não tem volta fácil no ar pede a tecla segurada: gravar por cima de uma cena e ir ao centro.</summary>
+        private const int TempoSegurando = 800;
+        private const int DesfazerVale = 120000, SemNoticiaDaViagem = 2500;
         private const int Renovar = 100;
         private const int TelaCalada = 500;
         private const int EsperaDaDigitacao = 2000;
@@ -50,6 +53,11 @@ namespace ControlePTZ.Nucleo
 
         private bool _gravando;
         private long _gravarAte;
+        /// <summary>A tecla que precisa continuar apertada, o que ela faz no fim do tempo e o que dizer se soltarem antes.</summary>
+        private Tecla _segurando;
+        private long _seguraAte;
+        private Action _aoSegurar;
+        private string _seSoltarem;
 
         private EstadoCamera _camera = new EstadoCamera();
         private CameraDisponivel[] _cameras;
@@ -58,6 +66,10 @@ namespace ControlePTZ.Nucleo
         private int? _selecionada, _atual;
         private string _mensagem = Procurando, _aviso;
         private Action _desfazer;
+        private int _desfazerDe;
+        private long _desfazerAte;
+        private string _destino;
+        private long _partiuEm;
 
         public Central(Action<Pedido> motor, Armazem armazem, Func<long> relogio, IObs obs = null)
         {
@@ -112,6 +124,7 @@ namespace ControlePTZ.Nucleo
             _fisicas.Clear();
             _daTela.Clear();
             _joyX = _joyY = 0;
+            EsquecerSegurada();
             Mexer(_relogio());
         }
 
@@ -124,7 +137,10 @@ namespace ControlePTZ.Nucleo
                 _joyX = _joyY = 0;
             }
             Mexer(agora);
+            ConferirSegurada();
             _quadro.Tick(agora);
+            if (_destino != null && !_camera.Viajando && agora - _partiuEm > SemNoticiaDaViagem) _destino = null;
+            if (agora >= _desfazerAte) _desfazer = null;
             if (_movendo) AdiarGravar();
             else if (_gravando && agora >= _gravarAte) DesistirDeGravar();
             GravarPendentes(agora);
@@ -155,6 +171,7 @@ namespace ControlePTZ.Nucleo
                     LembrarConfig();
                     break;
                 case "brilho": if (!Travada("brilho")) Pedir("ajustar", "Brilho", a.N); break;
+                case "brilhoNormal": if (!Travada("brilho")) Pedir("ajusteNormal", "Brilho"); break;
                 case "contraluz": if (!Travada("contraluz")) Pedir("contraluz", null, 0, !_camera.Contraluz); break;
                 case "imagem": TrocarImagem(); break;
                 case "foco": TrocarFoco(); break;
@@ -162,10 +179,10 @@ namespace ControlePTZ.Nucleo
                 case "seguir": case "menu": case "dormir": case "recalibrar": TrocarFuncao(a.A); break;
                 case "editar": Editar(!_editando); break;
                 case "nome": Mudar(c => c.Nome = (a.V ?? "").Trim()); break;
-                case "emoji": Mudar(c => c.Emoji = a.V); break;
                 case "apagar": Apagar(); break;
                 case "desfazer":
                     Action desfazer = _desfazer;
+                    _desfazer = null;
                     desfazer?.Invoke();
                     break;
                 case "fixar":
@@ -179,6 +196,7 @@ namespace ControlePTZ.Nucleo
                 case "testar": Testar(); break;
                 case "pararTeste": _motor(new Pedido { Tipo = "parar" }); break;
                 case "fecharTeste": _teste = null; break;
+                case "compacto": Encolher(); break;
                 case "obsLigar": LigarObs(a.V, a.N); break;
                 case "obsDesligar": case "obsSegura": case "obsFonte": case "obsFolga": case "obsTestar": MudarObs(a); break;
                 default: throw new ArgumentException("A tela pediu algo que não existe: " + a.A);
@@ -226,6 +244,7 @@ namespace ControlePTZ.Nucleo
             bool primeira = desceu && !_fisicas.Any(EhMovimento) && !_daTela.Any(EhMovimento);
             if (desceu ? !onde.Add(tecla) : !onde.Remove(tecla)) return;
             AdiarGravar();
+            if (desceu) EsquecerSegurada();
             if (EhMovimento(tecla) || tecla == Nucleo.Tecla.Shift)
             {
                 if (desceu && tecla != Nucleo.Tecla.Shift && !Travada(tecla == Nucleo.Tecla.Mais || tecla == Nucleo.Tecla.Menos ? "zoom" : "mover")) ComecarManual(primeira);
@@ -233,13 +252,17 @@ namespace ControlePTZ.Nucleo
                 Mexer(_relogio());
                 return;
             }
-            if (!desceu) return;
+            if (!desceu)
+            {
+                if (tecla == _segurando) ConferirSegurada();
+                return;
+            }
             if (tecla >= Nucleo.Tecla.N0 && tecla <= Nucleo.Tecla.N9) { Numero(tecla - Nucleo.Tecla.N0); return; }
             switch (tecla)
             {
                 case Nucleo.Tecla.Dividir: TrocarGravar(); break;
                 case Nucleo.Tecla.Vezes: TrocarFoco(); break;
-                case Nucleo.Tecla.Enter: if (!Travada("centro")) Partir("centro", null, "Indo para o centro…"); break;
+                case Nucleo.Tecla.Enter: Centro(); break;
                 case Nucleo.Tecla.Virgula: if (!Travada("voltar")) Partir("voltar", null, "Voltando…"); break;
             }
         }
@@ -249,8 +272,47 @@ namespace ControlePTZ.Nucleo
             if (_editando) { Selecionar(n); return; }
             if (Travada("presets")) return;
             if (!_gravando) { Ir(n); return; }
-            _gravando = false;
-            PedirGravacao(n);
+            void Confirmada() { _gravando = false; PedirGravacao(n); }
+            if (PosicaoDe(n) == null) Confirmada();
+            else PedirParaSegurar(Nucleo.Tecla.N0 + n, $"Segure para trocar {Rotulo(n)}…", $"O {n} já tem {Rotulo(n)}. Para trocar, segure o {n}.", Confirmada);
+        }
+
+        private void Centro()
+        {
+            if (Travada("centro")) return;
+            if (_camera.MenuAberto) // com o menu aberto, a casinha do controle é o OK
+            {
+                _motor(new Pedido { Tipo = "centro" });
+                Falar("Confirmado no menu");
+                return;
+            }
+            PedirParaSegurar(Nucleo.Tecla.Enter, "Segure para ir ao centro…", "Para ir ao centro, segure a tecla.", () => Partir("centro", null, "Indo para o centro…"));
+        }
+
+        /// <summary>Apertar de novo é o que se faz quando parece que não pegou. Segurar ninguém faz sem querer.</summary>
+        private void PedirParaSegurar(Tecla tecla, string fala, string seSoltarem, Action faz)
+        {
+            _segurando = tecla;
+            _seguraAte = _relogio() + TempoSegurando;
+            _aoSegurar = faz;
+            _seSoltarem = seSoltarem;
+            Falar(fala);
+        }
+
+        private void ConferirSegurada()
+        {
+            if (_segurando == Nucleo.Tecla.Nenhuma) return;
+            bool solta = !Apertada(_segurando);
+            if (!solta && _relogio() < _seguraAte) return;
+            Action faz = _aoSegurar;
+            EsquecerSegurada();
+            if (solta) Falar(_seSoltarem); else faz();
+        }
+
+        private void EsquecerSegurada()
+        {
+            _segurando = Nucleo.Tecla.Nenhuma;
+            _aoSegurar = null;
         }
 
         // ---------- movimento ----------
@@ -262,6 +324,7 @@ namespace ControlePTZ.Nucleo
         {
             if (!primeira) return;
             _atual = null;
+            _destino = null;
             if (!_gravando) Falar("Movendo na mão");
         }
 
@@ -300,6 +363,7 @@ namespace ControlePTZ.Nucleo
             if (Travada("zoom")) return;
             if (_atual != null && !_gravando) Falar("Zoom na mão");
             _atual = null;
+            _destino = null;
             _quadro.Largar();
             _motor(pedido);
         }
@@ -313,6 +377,8 @@ namespace ControlePTZ.Nucleo
             _movendo = false;
             _atual = null;
             pedido = pedido ?? new Pedido { Tipo = tipo };
+            _destino = TeclaDoLugar(pedido.Id ?? tipo);
+            _partiuEm = _relogio();
             if (!PodeSegurar || !_config.Obs.Segura)
             {
                 _quadro.Largar();
@@ -328,8 +394,11 @@ namespace ControlePTZ.Nucleo
             }, _relogio());
         }
 
+        private static string TeclaDoLugar(string id) => id == "centro" ? "Enter" : id == "voltar" ? "Virgula" : "N" + id;
+
         private void Chegou(string id, bool certo)
         {
+            if (_destino == TeclaDoLugar(id)) _destino = null;
             if (id == "centro") Falar("No centro");
             else if (id == "voltar") Falar("Na posição anterior");
             else if (int.TryParse(id, out int n))
@@ -452,7 +521,7 @@ namespace ControlePTZ.Nucleo
         private string Rotulo(int n)
         {
             Cena c = CenaDe(n);
-            return c == null ? "tecla " + n : $"{c.Emoji} {c.Nome}";
+            return string.IsNullOrEmpty(c?.Nome) ? "tecla " + n : c.Nome;
         }
 
         private void Ir(int n)
@@ -502,11 +571,12 @@ namespace ControlePTZ.Nucleo
             Cena cenaAntes = CenaDe(n);
             Posicao antes = PosicaoDe(n);
             int? atualAntes = _atual;
-            if (cenaAntes == null) _presets.Cenas[n.ToString()] = new Cena { Emoji = "⭐", Nome = "Cena " + n };
+            if (cenaAntes == null) _presets.Cenas[n.ToString()] = new Cena { Nome = "Cena " + n };
             GuardarPosicao(n, posicao ?? new Posicao()); // na memória da câmera, aqui fica só a lembrança de que foi gravada
             _atual = n;
             LembrarPresets(0);
-            Falar($"Gravado no {n}: {Rotulo(n)}", naMemoria ? (Action)null : () =>
+            Falar($"Gravado no {n}: {Rotulo(n)}");
+            PodeDesfazer(n, naMemoria ? (Action)null : () =>
             {
                 if (cenaAntes == null) _presets.Cenas.Remove(n.ToString());
                 GuardarPosicao(n, antes);
@@ -514,6 +584,13 @@ namespace ControlePTZ.Nucleo
                 LembrarPresets(0);
                 Falar("Gravação desfeita");
             });
+        }
+
+        private void PodeDesfazer(int n, Action desfazer)
+        {
+            _desfazer = desfazer;
+            _desfazerDe = n;
+            _desfazerAte = _relogio() + DesfazerVale;
         }
 
         private void GuardarPosicao(int n, Posicao posicao)
@@ -526,16 +603,9 @@ namespace ControlePTZ.Nucleo
 
         private static Presets Sugeridos()
         {
-            string[] linhas =
-            {
-                "⛪|Geral", "🎙️|Púlpito", "🎼|Louvor", "🙌|Igreja", "🍞|Ceia", "📖|Close", "💧|Batismo", "🥁|Bateria", "🎹|Teclado"
-            };
+            string[] nomes = { "Geral", "Púlpito", "Louvor", "Igreja", "Ceia", "Close", "Batismo", "Bateria", "Teclado" };
             var presets = new Presets();
-            for (int i = 0; i < linhas.Length; i++)
-            {
-                string[] p = linhas[i].Split('|');
-                presets.Cenas[i.ToString()] = new Cena { Emoji = p[0], Nome = p[1] };
-            }
+            for (int i = 0; i < nomes.Length; i++) presets.Cenas[i.ToString()] = new Cena { Nome = nomes[i] };
             return presets;
         }
 
@@ -561,8 +631,9 @@ namespace ControlePTZ.Nucleo
             if (!_editando || _selecionada == null) return;
             string n = _selecionada.Value.ToString();
             if (!_presets.Cenas.TryGetValue(n, out Cena cena))
-                _presets.Cenas[n] = cena = new Cena { Emoji = "⭐", Nome = "Cena " + n };
+                _presets.Cenas[n] = cena = new Cena { Nome = "Cena " + n };
             muda(cena);
+            _desfazer = null; // ele devolveria também o nome de antes
             LembrarPresets(EsperaDaDigitacao);
         }
 
@@ -578,7 +649,8 @@ namespace ControlePTZ.Nucleo
             GuardarPosicao(n, null);
             if (_atual == n) _atual = null;
             LembrarPresets(0);
-            Falar($"Tecla {n} liberada. Antes era {rotulo}.", () =>
+            Falar($"Tecla {n} liberada. Antes era {rotulo}.");
+            PodeDesfazer(n, () =>
             {
                 _presets.Cenas[n.ToString()] = cena;
                 GuardarPosicao(n, posicao);
@@ -636,7 +708,7 @@ namespace ControlePTZ.Nucleo
 
         private void Ajustado(Evento e)
         {
-            if (e.Id == "Brilho") Falar($"Brilho {(e.N > 0 ? "+" : "")}{e.N}{(e.Certo ? "" : " (limite)")}");
+            if (e.Id == "Brilho") Falar(e.N == 0 ? "Brilho normal" : $"Brilho {(e.N > 0 ? "+" : "")}{e.N}{(e.Certo ? "" : " (limite)")}");
             if (e.Id == "Contraluz") Falar(int.Parse(e.Texto) > 0 ? "Contraluz ligado" : "Contraluz desligado");
             if (e.Id != "Brilho" && e.Id != "Contraluz") return;
             if (!_config.Ajustes.TryGetValue(Chave, out Dictionary<string, int> daCamera)) _config.Ajustes[Chave] = daCamera = new Dictionary<string, int>();
@@ -658,6 +730,7 @@ namespace ControlePTZ.Nucleo
                 {
                     _config.UltimaChave = nova.Chave;
                     _atual = null;
+                    _desfazer = null; // a gravação era da outra câmera
                     LembrarConfig();
                 }
                 if (_armazem.Aviso == null || antes.Nome != null) Falar(!SemPosicoes ? $"{nova.Nome} conectada"
@@ -675,8 +748,10 @@ namespace ControlePTZ.Nucleo
             if (!nova.Conectada && antes.Conectada)
             {
                 _atual = null;
+                _destino = null;
                 _teste = null;
                 _gravando = false;
+                EsquecerSegurada();
             }
             if (!nova.Conectada && (antes.Conectada || _mensagem == Procurando || _mensagem == Reconectando)) Falar(nova.Problema);
         }
@@ -742,6 +817,7 @@ namespace ControlePTZ.Nucleo
         {
             if (!_camera.Conectada) { Falar(_camera.Problema ?? "A câmera não está conectada."); return; }
             _atual = null;
+            _destino = null;
             _gravando = false;
             _quadro.Largar();
             _teste = new TestePainel { Rodando = true, Etapa = "Começando" };
@@ -758,6 +834,18 @@ namespace ControlePTZ.Nucleo
         }
 
         // ---------- disco e tela ----------
+
+        private void Encolher()
+        {
+            if (_teste?.Rodando == true) return;
+            _config.Compacto = !_config.Compacto;
+            if (_config.Compacto)
+            {
+                if (_editando) Editar(false);
+                _teste = null;
+            }
+            LembrarConfig();
+        }
 
         private void LembrarPresets(int espera, bool soSeMudou = false)
         {
@@ -783,11 +871,7 @@ namespace ControlePTZ.Nucleo
             }
         }
 
-        private void Falar(string texto, Action desfazer = null)
-        {
-            _mensagem = texto;
-            _desfazer = desfazer;
-        }
+        private void Falar(string texto) => _mensagem = texto;
 
         public EstadoPainel Estado() => new EstadoPainel
         {
@@ -797,7 +881,10 @@ namespace ControlePTZ.Nucleo
             Gravando = _gravando,
             Velocidade = VelocidadeAgora,
             Mensagem = _mensagem,
-            Desfazer = _desfazer != null,
+            Desfazer = _desfazer == null ? (int?)null : _desfazerDe,
+            Enchendo = _segurando == Nucleo.Tecla.Nenhuma ? null : _segurando.ToString(),
+            Destino = _destino,
+            Compacto = _config.Compacto,
             Fixa = _config.Fixa,
             Aviso = _aviso,
             Apertadas = _fisicas.Concat(_daTela).Distinct().OrderBy(t => t).Select(t => t.ToString()).ToArray(),
@@ -815,7 +902,7 @@ namespace ControlePTZ.Nucleo
             Cena c = CenaDe(n);
             return new TeclaPainel
             {
-                Emoji = c?.Emoji, Nome = c?.Nome, Atual = _atual == n,
+                Nome = c?.Nome, Atual = _atual == n,
                 Estado = c == null ? "livre" : PosicaoDe(n) != null ? "pronta" : "vazia"
             };
         }

@@ -11,7 +11,7 @@
     <AssemblyName>ControlePTZ</AssemblyName>
     <Product>Controle PTZ</Product>
     <Description>Controle de câmera PTZ pelo teclado numérico, setas e mouse</Description>
-    <Version>1.2.1</Version>
+    <Version>1.3.0</Version>
     <NeutralLanguage>pt-BR</NeutralLanguage>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Recursos\icone.ico</ApplicationIcon>

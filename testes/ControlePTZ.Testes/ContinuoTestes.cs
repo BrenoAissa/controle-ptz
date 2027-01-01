@@ -510,8 +510,8 @@ namespace ControlePTZ.Testes
         }
 
         [Theory]
-        [InlineData(1, 0, "✅ Giro sem parar: funciona", "✅ Zoom sem parar: funciona")]
-        [InlineData(null, null, "⚠️ Giro sem parar: a câmera não obedeceu a nenhum", "⚠️ Zoom sem parar: a câmera não obedeceu a nenhum")]
+        [InlineData(1, 0, "[OK] Giro sem parar: funciona", "[OK] Zoom sem parar: funciona")]
+        [InlineData(null, null, "[ATENÇÃO] Giro sem parar: a câmera não obedeceu a nenhum", "[ATENÇÃO] Zoom sem parar: a câmera não obedeceu a nenhum")]
         public void O_teste_da_camera_experimenta_tudo_e_conta_o_que_funcionou(int? gira, int? lente, string linhaDoGiro, string linhaDoZoom)
         {
             using (var a = new Aplicativo(monta: (dentro, agora) => new CameraDaIgreja(dentro, agora) { GiraCom = gira, LenteCom = lente }))
@@ -521,8 +521,8 @@ namespace ControlePTZ.Testes
                 string relatorio = a.Tela().Teste.Relatorio;
                 Assert.Contains(linhaDoGiro, relatorio);
                 Assert.Contains(linhaDoZoom, relatorio);
-                Assert.Contains("✅ Lados", relatorio);
-                Assert.Contains("✅ Zoom:", relatorio);
+                Assert.Contains("[OK] Lados", relatorio);
+                Assert.Contains("[OK] Zoom:", relatorio);
                 Assert.InRange(a.Pan, -2, 2); // voltou para onde estava
             }
         }
