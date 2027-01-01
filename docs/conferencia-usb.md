@@ -2,7 +2,7 @@
 
 O Controle PTZ move a câmera pelos controles UVC do driver de vídeo do Windows. Em 31 de dezembro de 2026, esse trecho foi comparado com oito projetos públicos que já fazem o mesmo. O código daqui foi escrito do zero, sem copiar trechos deles.
 
-A comparação não substitui o teste na câmera. Na HCSTVCON HC-HK10UH, para a qual o programa foi feito, o zoom funcionou por USB com o OBS aberto e as setas da versão 1.0.0 não moveram a câmera. A 1.0.1 passa a andar por posição quando o comando de girar é aceito e a câmera não sai do lugar. Falta confirmar isso nela.
+A comparação não substitui o teste na câmera. Na HCSTVCON HC-HK10UH, para a qual o programa foi feito, o zoom funcionou por USB com o OBS aberto e as setas da versão 1.0.0 não moveram a câmera. Desde a 1.0.1 o programa anda por posição quando o comando de girar é aceito e a câmera não sai do lugar. Com isso as setas para os lados funcionaram nela e as setas para cima e para baixo quase não andavam. Por posição, a velocidade era medida pelo curso de cada eixo, e o vertical é mais curto. A 1.1.1 usa a mesma velocidade nos dois. Falta confirmar o vertical nela.
 
 ## Ponto a ponto
 
@@ -14,6 +14,7 @@ A comparação não substitui o teste na câmera. Na HCSTVCON HC-HK10UH, para a 
 | Caminho direto do driver | [ptz-controller][direto] usa `IKsPropertySet` com um pedido de 40 bytes | Igual, só quando o caminho comum é recusado |
 | Parar | Os cinco que giram por velocidade mandam 0 quando a tecla é solta. Na PTZ Pro 2, a bandeira 0x2 move a câmera e [ignora a parada][hardware] | 0x2 fica por último. A parada é repetida depois de 200 ms. Se a posição ainda mudar, a parada vai de todos os jeitos conhecidos |
 | Diagonal | Na PTZ Pro 2, parar um eixo [freia o outro][hardware] | Ao parar um eixo, manda de novo o comando do outro |
+| Girar sem sair do lugar | Nenhum confere | Se a posição não muda com o comando de girar, as setas passam a mandar a posição, um passo de cada vez |
 | Ir a uma posição | Posição absoluta com a bandeira 0x2 ([uvc-ptz-win][posicao-1], [obs-ptz][posicao-2]) | Igual, e confere onde a câmera chegou |
 | Foco | 0x1 para automático e 0x2 para manual ([ptz-camera-controller][foco-1], [obs-ptz][foco-2]) | Igual, mantendo a distância atual |
 | Ritmo dos comandos | O [obs-ptz][ritmo] manda um a cada 60 ms, porque uma câmera às vezes parava de responder com 33 por segundo | Um a cada 60 ms |

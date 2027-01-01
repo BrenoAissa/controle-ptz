@@ -37,6 +37,8 @@ namespace ControlePTZ.Motor
         private const int EsperaDaDuvida = 250, EsperaAoSoltar = 700;
         /// <summary>Depois de tantas vezes vendo a câmera andar, não se confere mais.</summary>
         private const int ProvasQueBastam = 3;
+        /// <summary>A seta mais leve do teclado vale 0,08. Abaixo disto é a mão tremendo no círculo.</summary>
+        private const double ForcaDeTecla = 0.07;
         /// <summary>Interrompida no meio de uma cena, a câmera ainda pode estar terminando o caminho.</summary>
         private const int RestoDaViagem = 4000;
 
@@ -53,8 +55,10 @@ namespace ControlePTZ.Motor
             public int? Marco;
             public double Esforco, Tempo;
             public int Provas;
+            /// <summary>Valor em que a leitura empacou enquanto o outro eixo mostrava que a câmera obedece.</summary>
+            public int? Preso;
 
-            public bool FaltaProva => Provas < ProvasQueBastam && Marco != null && Esforco > 0;
+            public bool FaltaProva => Preso == null && Provas < ProvasQueBastam && Marco != null && Esforco > 0;
             public bool JaDeviaTerAndado => FaltaProva && Esforco >= EsforcoParaDuvidar && Tempo >= TempoParaDuvidar;
             public void Zerar(int? marco) { Marco = marco; Esforco = Tempo = 0; }
         }
@@ -288,7 +292,12 @@ namespace ControlePTZ.Motor
         {
             Faixa faixa = FaixaDe(eixo.Eixo);
             if (faixa == null) return;
-            eixo.Alvo = _camera.Ler(eixo.Eixo) ?? faixa.Padrao;
+            int? onde = _camera.Ler(eixo.Eixo);
+            if (eixo.Preso == null || onde != eixo.Preso)
+            {
+                eixo.Preso = null;
+                eixo.Alvo = onde ?? faixa.Padrao;
+            }
             eixo.AlvoEnviado = faixa.Ajustar(eixo.Alvo);
         }
 
@@ -299,6 +308,9 @@ namespace ControlePTZ.Motor
             bool vinhaFirme = antes != 0 && agora - eixo.Desde >= 500;
             if (virou && valor != 0) eixo.Desde = agora;
             eixo.Intencao = valor;
+            // Por posição, meio passo de saída: assim o toque mais curto já leva ao próximo valor que a câmera aceita.
+            if (antes == 0 && Math.Abs(valor) >= ForcaDeTecla && !PorVelocidade(eixo.Eixo))
+                eixo.Alvo += Math.Sign(valor) * 0.51 * Math.Max(1, FaixaDe(eixo.Eixo)?.Passo ?? 1);
             if (virou && vinhaFirme) Frear(eixo, antes, agora);
         }
 
@@ -329,7 +341,7 @@ namespace ControlePTZ.Motor
             int? onde = _camera.Ler(eixo.Eixo);
             if (onde == null) return;
             int falta = eixo.AlvoEnviado.Value - onde.Value;
-            if (Math.Abs(falta) <= 3 * Math.Max(1, faixa.Passo) + 0.7 * Math.Abs(intencao) * PorSegundo(faixa)) return;
+            if (Math.Abs(falta) <= 3 * Math.Max(1, faixa.Passo) + 0.7 * Math.Abs(intencao) * PorSegundo) return;
             int alvo = faixa.Ajustar(onde.Value + Math.Sign(falta) * Math.Max(1, faixa.Passo));
             Contar(agora, () => _camera.Apontar(eixo.Eixo, alvo));
             eixo.Alvo = alvo;
@@ -387,6 +399,7 @@ namespace ControlePTZ.Motor
         {
             _pan.Zerar(null);
             _tilt.Zerar(null);
+            _pan.Preso = _tilt.Preso = null;
             _emDuvida = _marcado = false;
             _conferirEm = 0;
             _provasDesde = provasDesde;
@@ -430,8 +443,11 @@ namespace ControlePTZ.Motor
                 else continuaParada |= eixo.JaDeviaTerAndado;
             }
             if (continuaParada && _releituras++ == 0) { _conferirEm = agora + EsperaDaDuvida; return; }
-            if (continuaParada) TrocarDeJeito(agora);
-            else Retomar(agora);
+            if (continuaParada && !(PorPosicao && (_pan.Provas > 0 || _tilt.Provas > 0))) { TrocarDeJeito(agora); return; }
+            // Um eixo já mostrou que ela obedece à posição, e no USB os dois são um controle só: a leitura do outro é que não serve.
+            foreach (EixoMovel eixo in new[] { _pan, _tilt })
+                if (eixo.JaDeviaTerAndado) eixo.Preso = eixo.Marco;
+            Retomar(agora);
         }
 
         private void Retomar(long agora)
@@ -458,6 +474,7 @@ namespace ControlePTZ.Motor
             foreach (EixoMovel eixo in new[] { _pan, _tilt })
             {
                 eixo.Provas = 0;
+                eixo.Preso = null;
                 eixo.Zerar(eixo.Marco);
                 if (!PorVelocidade(eixo.Eixo)) PartirDeOndeEsta(eixo);
             }
@@ -660,11 +677,17 @@ namespace ControlePTZ.Motor
             {
                 Faixa faixa = FaixaDe(eixo.Eixo);
                 if (_emDuvida || faixa == null || eixo.Intencao == 0 || PorVelocidade(eixo.Eixo)) continue;
-                eixo.Alvo = Math.Max(faixa.Min, Math.Min(faixa.Max, eixo.Alvo + eixo.Intencao * PorSegundo(faixa) * segundos));
+                eixo.Alvo = Math.Max(faixa.Min, Math.Min(faixa.Max, eixo.Alvo + eixo.Intencao * PorSegundo * segundos));
             }
         }
 
-        private double PorSegundo(Faixa faixa) => (faixa.Max - faixa.Min) * 0.18 * _fatorZoom;
+        /// <summary>
+        /// Os dois eixos vão no mesmo ritmo, medido pelo curso maior. O curso de cima para baixo é curto:
+        /// medida por ele, a câmera quase não sobe.
+        /// </summary>
+        private double PorSegundo => Math.Max(Curso(Eixo.Pan), Curso(Eixo.Tilt)) * 0.18 * _fatorZoom;
+
+        private double Curso(Eixo eixo) => FaixaDe(eixo) == null ? 0 : FaixaDe(eixo).Max - FaixaDe(eixo).Min;
 
         // ---------- viagem até um preset ----------
 

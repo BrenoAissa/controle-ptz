@@ -10,7 +10,7 @@ A câmera pode estar ligada por USB (padrão UVC), pela rede ou por cabo serial 
 
 O teclado, as cenas e o painel foram testados com uma câmera simulada. O USB foi testado com uma webcam comum, que aceita brilho e contraste mas não se move. O VISCA foi testado com um programa que imita a câmera.
 
-O primeiro uso em uma câmera PTZ foi na HCSTVCON HC-HK10UH, por USB, com o OBS transmitindo. O zoom funcionou e as setas da versão 1.0.0 não moveram a câmera. Desde a 1.0.1, quando a câmera aceita o comando de girar e não sai do lugar, o programa passa a mandar a posição. Essa parte só foi testada com uma câmera simulada.
+O primeiro uso em uma câmera PTZ foi na HCSTVCON HC-HK10UH, por USB, com o OBS transmitindo. O zoom funcionou e as setas da versão 1.0.0 não moveram a câmera. Desde a 1.0.1, quando a câmera aceita o comando de girar e não sai do lugar, o programa passa a mandar a posição. Com isso as setas para os lados funcionaram nela, e as setas para cima e para baixo quase não andavam. A 1.1.1 corrige a velocidade do vertical, por enquanto testada só com uma câmera simulada.
 
 O botão "Testar…" mexe em cada função e mostra o que a câmera obedeceu.
 

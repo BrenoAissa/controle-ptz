@@ -127,6 +127,15 @@ namespace ControlePTZ.Testes
         }
     }
 
+    /// <summary>Obedece à posição nos dois eixos, mas a altura que ela informa nunca muda.</summary>
+    internal sealed class NaoContaAAltura : Gravadora
+    {
+        public NaoContaAAltura(ICamera dentro, Func<long> agora) : base(dentro, agora) { }
+        public override void Girar(Eixo eixo, int velocidade) { }
+        public override int? Ler(Eixo eixo) => eixo == Eixo.Tilt ? 0 : base.Ler(eixo);
+        public int AlturaDeVerdade => Dentro.Ler(Eixo.Tilt).Value;
+    }
+
     /// <summary>Ignora o giro e vai até a posição a 8 graus por segundo, bem menos do que a seta pede.</summary>
     internal sealed class ViajaDevagar : Gravadora
     {
@@ -557,6 +566,74 @@ namespace ControlePTZ.Testes
             b.Segurar(0.35, 0, 0, 500);
             Assert.True(b.Pan >= 4, $"pan {b.Pan}");
             Assert.Empty(b.Camera.Giros(Eixo.Pan));
+        }
+
+        [Theory]
+        [InlineData(0.35, 100)]
+        [InlineData(0.35, 300)] // foi assim na igreja: para os lados ia bem, para cima quase nada
+        [InlineData(1.0, 1000)]
+        public void Por_posicao_a_camera_sobe_tao_depressa_quanto_vai_para_o_lado(double forca, int zoom)
+        {
+            int Andar(double x, double y)
+            {
+                var b = new Bancada((c, t) => new IgnoraOGiro(c, t));
+                b.Camera.Apontar(Eixo.Zoom, zoom);
+                b.Motor.Preferir(porPosicao: true);
+                b.Esperar(6000);
+                b.Segurar(x, y, 0, 1000);
+                b.Soltar();
+                b.Esperar(2000);
+                return Math.Abs(b.Pan) + Math.Abs(b.Tilt);
+            }
+            int lado = Andar(forca, 0);
+            Assert.True(lado >= 5, $"lado {lado}");
+            Assert.InRange(Andar(0, forca), lado * 0.8, lado * 1.2);
+        }
+
+        [Theory]
+        [InlineData(1, 0)]
+        [InlineData(-1, 0)]
+        [InlineData(0, 1)]
+        [InlineData(0, -1)]
+        public void Toque_curto_por_posicao_anda_um_passo_para_qualquer_lado(int x, int y)
+        {
+            var b = new Bancada((c, t) => new IgnoraOGiro(c, t));
+            b.Camera.Apontar(Eixo.Zoom, 1000);
+            b.Motor.Preferir(porPosicao: true);
+            b.Esperar(6000);
+            for (int toque = 1; toque <= 3; toque++)
+            {
+                b.Segurar(x * 0.08, y * 0.08, 0, 80); // a velocidade mais baixa
+                b.Soltar();
+                b.Esperar(600);
+                Assert.Equal(new[] { x * toque, y * toque }, new[] { b.Pan, b.Tilt });
+            }
+        }
+
+        [Fact]
+        public void Mao_tremendo_no_circulo_nao_vira_toque_para_cima_e_para_baixo()
+        {
+            var b = new Bancada((c, t) => new IgnoraOGiro(c, t));
+            b.Motor.Preferir(porPosicao: true);
+            for (int i = 0; i < 20; i++) b.Segurar(0.35, new[] { 0, 0.01, 0, -0.01 }[i % 4], 0, 100);
+            b.Soltar();
+            Assert.Empty(b.Camera.Destinos(Eixo.Tilt));
+        }
+
+        [Fact]
+        public void Quem_ja_andou_por_posicao_para_o_lado_nao_volta_a_girar_por_causa_da_altura()
+        {
+            var b = new Bancada((c, t) => new NaoContaAAltura(c, t));
+            b.Segurar(0.35, 0, 0, 2500);
+            b.Soltar();
+            b.Esperar(1000);
+            Assert.True(b.Motor.PorPosicao);
+
+            b.Camera.Comandos.Clear();
+            b.Segurar(0, 0.35, 0, 4000);
+            Assert.True(b.Motor.PorPosicao);
+            Assert.InRange(((NaoContaAAltura)b.Camera).AlturaDeVerdade, 50, 90); // sem ficar parando para conferir
+            Assert.Empty(b.Camera.Giros(Eixo.Tilt));
         }
 
         [Fact]
