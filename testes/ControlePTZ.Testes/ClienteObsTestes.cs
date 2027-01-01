@@ -62,6 +62,7 @@ namespace ControlePTZ.Testes
         /// Uma porta só deste teste, fora da faixa que o Windows distribui sozinho (49152 em diante). Dentro dela, quem insiste em ligar
         /// em uma porta fechada pode acabar ligado nele mesmo ou no servidor de outro teste.
         /// </summary>
+        /// <remarks>Para quem vai abrir o servidor só mais tarde. O próprio servidor escolhe a dele ao abrir.</remarks>
         public static int PortaLivre()
         {
             for (;;)
@@ -76,13 +77,16 @@ namespace ControlePTZ.Testes
 
         public ServidorObs(string senha = null, int? porta = null)
         {
-            Porta = porta ?? PortaLivre();
             Senha = senha;
             Entrada("Câmera PTZ", @"UVC Camera:\\?\usb#22vid_1111&pid_2222&mi_00#227&1a2b3c&0&0000#22{65e8773d-8f56-11d0-a3b9-00a0c9223196}\global");
-            _escuta = new TcpListener(IPAddress.Loopback, Porta);
+            // Abrir já é a prova. Sondar a porta e fechar antes deixaria o Windows soltando ela bem na hora de usar.
             for (Stopwatch t = Stopwatch.StartNew(); ;)
+            {
+                Porta = porta ?? Interlocked.Increment(ref _ultimaPorta);
+                _escuta = new TcpListener(IPAddress.Loopback, Porta);
                 try { _escuta.Start(); break; }
-                catch (SocketException) when (porta != null && t.ElapsedMilliseconds < 3000) { Thread.Sleep(20); } // o Windows ainda está soltando a porta
+                catch (SocketException) when (t.ElapsedMilliseconds < 3000) { Thread.Sleep(20); }
+            }
             new Thread(Aceitar) { IsBackground = true }.Start();
         }
 
