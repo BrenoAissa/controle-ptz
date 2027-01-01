@@ -44,6 +44,8 @@ namespace ControlePTZ.Motor
     public sealed class EstadoCamera
     {
         public bool Conectada { get; set; }
+        /// <summary>O endereço da câmera aberta, como está na lista.</summary>
+        public string Id { get; set; }
         public string Nome { get; set; }
         public string Chave { get; set; }
         public string Problema { get; set; }

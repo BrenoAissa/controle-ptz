@@ -33,6 +33,21 @@ namespace ControlePTZ.Nucleo
         public string Relatorio { get; set; }
     }
 
+    public sealed class ObsPainel
+    {
+        /// <summary>A pessoa já ligou o programa ao OBS uma vez.</summary>
+        public bool Configurado { get; set; }
+        public bool Ligado { get; set; }
+        /// <summary>"senha" não confere, "fechado" não respondeu. Nulo: nada de errado.</summary>
+        public string Problema { get; set; }
+        /// <summary>As câmeras que existem no OBS e as que este programa segura.</summary>
+        public string[] Fontes { get; set; }
+        public string[] Usadas { get; set; }
+        public bool Segura { get; set; }
+        public int Folga { get; set; }
+        public bool Parada { get; set; }
+    }
+
     /// <summary>Tudo o que a tela precisa para se desenhar. Ela não guarda nada por conta própria.</summary>
     public sealed class EstadoPainel
     {
@@ -53,6 +68,7 @@ namespace ControlePTZ.Nucleo
         public TestePainel Teste { get; set; }
         public CameraDisponivel[] Cameras { get; set; }
         public string Escolhida { get; set; }
+        public ObsPainel Obs { get; set; }
         /// <summary>Lados trocados nesta câmera: "x" para esquerda e direita, "y" para cima e baixo.</summary>
         public string Trocados { get; set; }
     }

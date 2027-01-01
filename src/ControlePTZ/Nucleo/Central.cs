@@ -21,6 +21,11 @@ namespace ControlePTZ.Nucleo
         private static readonly double[] Giro = { 0.08, 0.35, 1 }, ZoomPorTecla = { 0.2, 0.5, 1 };
         private static readonly string[] Imagens = { "padrao", "viva", "suave" };
 
+        /// <summary>A câmera parou, e a imagem dela ainda leva um tempo até o OBS.</summary>
+        private static readonly int[] Folgas = { 200, 500, 1200 };
+        private const int Experiencia = 2000;
+        private const string Experimentando = "experimentar";
+
         private static readonly Dictionary<string, string> NomeDaImagem = new Dictionary<string, string>
         {
             ["padrao"] = "padrão", ["viva"] = "viva", ["suave"] = "suave"
@@ -29,6 +34,10 @@ namespace ControlePTZ.Nucleo
         private readonly Action<Pedido> _motor;
         private readonly Armazem _armazem;
         private readonly Func<long> _relogio;
+        private readonly IObs _obs;
+        private readonly ImagemParada _quadro;
+        private EstadoObs _estadoObs = new EstadoObs();
+        private bool _ligandoObs;
 
         private Presets _presets;
         private Config _config;
@@ -50,11 +59,13 @@ namespace ControlePTZ.Nucleo
         private string _mensagem = Procurando, _aviso;
         private Action _desfazer;
 
-        public Central(Action<Pedido> motor, Armazem armazem, Func<long> relogio)
+        public Central(Action<Pedido> motor, Armazem armazem, Func<long> relogio, IObs obs = null)
         {
             _motor = motor;
             _armazem = armazem;
             _relogio = relogio;
+            _obs = obs;
+            _quadro = new ImagemParada(() => _obs.Segurar(FontesDaCamera()), () => _obs.Soltar(), VoltouAoVivo);
         }
 
         public void Comecar()
@@ -62,6 +73,7 @@ namespace ControlePTZ.Nucleo
             _config = _armazem.Ler<Config>("config") ?? new Config();
             _presets = _armazem.Ler<Presets>("presets") ?? Sugeridos();
             if (_armazem.Aviso != null) Falar("" + _armazem.Aviso);
+            if (_config.Obs != null) _obs?.Ligar(Cofre.Abrir(_config.Obs.Senha), _config.Obs.Porta);
             AbrirCamera();
         }
 
@@ -74,6 +86,7 @@ namespace ControlePTZ.Nucleo
         public void Encerrar()
         {
             SoltarTudo();
+            _quadro.Largar();
             GravarPendentes(long.MaxValue);
         }
 
@@ -110,6 +123,7 @@ namespace ControlePTZ.Nucleo
                 _joyX = _joyY = 0;
             }
             Mexer(agora);
+            _quadro.Tick(agora);
             if (_movendo) AdiarGravar();
             else if (_gravando && agora >= _gravarAte) DesistirDeGravar();
             GravarPendentes(agora);
@@ -164,6 +178,8 @@ namespace ControlePTZ.Nucleo
                 case "testar": Testar(); break;
                 case "pararTeste": _motor(new Pedido { Tipo = "parar" }); break;
                 case "fecharTeste": _teste = null; break;
+                case "obsLigar": LigarObs(a.V, a.N); break;
+                case "obsDesligar": case "obsSegura": case "obsFonte": case "obsFolga": case "obsTestar": MudarObs(a); break;
                 default: throw new ArgumentException("A tela pediu algo que não existe: " + a.A);
             }
         }
@@ -176,7 +192,10 @@ namespace ControlePTZ.Nucleo
                 case "aviso": Falar(e.Texto); break;
                 case "cameras": _cameras = e.Cameras; break;
                 case "leitura": Gravar(int.Parse(e.Id.Substring("gravar ".Length)), e.Posicao); break;
-                case "chegou": Chegou(e.Id, e.Certo); break;
+                case "chegou":
+                    _quadro.Chegou(e.Id, e.N + Folga, _relogio());
+                    Chegou(e.Id, e.Certo);
+                    break;
                 case "ajustado": Ajustado(e); break;
                 case "teste": MudouOTeste(e); break;
                 case "reinicio":
@@ -185,6 +204,16 @@ namespace ControlePTZ.Nucleo
                     break;
             }
         }
+
+        public void MudouOObs(EstadoObs estado)
+        {
+            _estadoObs = estado;
+            if (!_ligandoObs || (!estado.Ligado && estado.Problema == null)) return;
+            _ligandoObs = false;
+            Falar(estado.Ligado ? "OBS ligado" : estado.Problema == "senha" ? "A senha do OBS não confere" : "O OBS não respondeu");
+        }
+
+        public void Segurou(bool certo) => _quadro.Segurou(certo, _relogio());
 
         // ---------- teclas ----------
 
@@ -257,6 +286,7 @@ namespace ControlePTZ.Nucleo
                 return;
             }
             if (_movendo && agora - _renovadoEm < Renovar) return;
+            _quadro.Largar();
             _movendo = true;
             _renovadoEm = agora;
             _motor(new Pedido { Tipo = "mover", X = x, Y = y, Z = z });
@@ -269,6 +299,7 @@ namespace ControlePTZ.Nucleo
             if (Travada("zoom")) return;
             if (_atual != null && !_gravando) Falar("Zoom na mão");
             _atual = null;
+            _quadro.Largar();
             _motor(pedido);
         }
 
@@ -280,8 +311,20 @@ namespace ControlePTZ.Nucleo
             _joyX = _joyY = 0;
             _movendo = false;
             _atual = null;
-            Falar(fala);
-            _motor(pedido ?? new Pedido { Tipo = tipo });
+            pedido = pedido ?? new Pedido { Tipo = tipo };
+            if (!PodeSegurar || !_config.Obs.Segura)
+            {
+                _quadro.Largar();
+                Falar(fala);
+                _motor(pedido);
+                return;
+            }
+            Falar(fala.TrimEnd('…') + ", com a imagem parada…");
+            _quadro.Partir(pedido.Id ?? tipo, parada =>
+            {
+                if (!parada) Falar(fala + " (o OBS não segurou a imagem)");
+                _motor(pedido);
+            }, _relogio());
         }
 
         private void Chegou(string id, bool certo)
@@ -294,6 +337,99 @@ namespace ControlePTZ.Nucleo
                 Falar($"Em {Rotulo(n)}{(certo ? "" : " (a câmera não confirmou)")}");
             }
         }
+
+        // ---------- imagem parada no OBS ----------
+
+        private int Folga => Folgas[Math.Max(0, Math.Min(2, _config.Obs?.Folga ?? 1))];
+        private bool PodeSegurar => _obs != null && _config.Obs != null && _estadoObs.Ligado && FontesDaCamera().Length > 0;
+
+        private string[] FontesDaCamera()
+        {
+            string escolhida = _config.Obs?.Fonte;
+            return escolhida != null && _estadoObs.Fontes.Any(f => f.Nome == escolhida) ? new[] { escolhida } : AcharFontes();
+        }
+
+        /// <summary>A câmera deste programa dentro do OBS: o mesmo aparelho, o mesmo modelo, o mesmo nome ou a única que existe lá.</summary>
+        private string[] AcharFontes()
+        {
+            var jeitos = new Func<FonteObs, bool>[]
+            {
+                f => string.Equals("usb:" + f.Aparelho.Caminho, _camera.Id, StringComparison.OrdinalIgnoreCase),
+                f => f.Aparelho.Fisica && f.Aparelho.Chave == Chave,
+                f => !string.IsNullOrEmpty(f.Aparelho.Nome) && f.Aparelho.Nome == _camera.Nome,
+                f => _estadoObs.Fontes.Length == 1
+            };
+            return jeitos.Select(j => _estadoObs.Fontes.Where(j).Select(f => f.Nome).ToArray()).FirstOrDefault(n => n.Length > 0) ?? new string[0];
+        }
+
+        private void LigarObs(string senha, int porta)
+        {
+            if (_obs == null) return;
+            senha = (senha ?? "").Trim();
+            ConfigObs antes = _config.Obs;
+            _config.Obs = new ConfigObs
+            {
+                Senha = Cofre.Fechar(senha), Porta = porta > 0 && porta < 65536 ? porta : ConfigObs.PortaPadrao,
+                Segura = antes?.Segura ?? true, Fonte = antes?.Fonte, Folga = antes?.Folga ?? 1
+            };
+            LembrarConfig();
+            _estadoObs = new EstadoObs();
+            _ligandoObs = true;
+            Falar("Ligando ao OBS…");
+            _obs.Ligar(senha, _config.Obs.Porta);
+        }
+
+        private void MudarObs(AcaoPainel a)
+        {
+            if (_config.Obs == null) return;
+            switch (a.A)
+            {
+                case "obsDesligar":
+                    _quadro.Largar();
+                    _config.Obs = null;
+                    _estadoObs = new EstadoObs();
+                    _obs.Desligar();
+                    Falar("OBS desligado do programa");
+                    break;
+                case "obsSegura":
+                    _config.Obs.Segura = !_config.Obs.Segura;
+                    if (!_config.Obs.Segura) _quadro.Largar();
+                    Falar(_config.Obs.Segura ? "Na troca de cena, a imagem espera a câmera chegar" : "Na troca de cena, a câmera aparece girando");
+                    break;
+                case "obsFonte":
+                    if (_estadoObs.Fontes.All(f => f.Nome != a.V)) return;
+                    _config.Obs.Fonte = AcharFontes().SequenceEqual(new[] { a.V }) ? null : a.V;
+                    break;
+                case "obsFolga": _config.Obs.Folga = Math.Max(0, Math.Min(2, a.N)); break;
+                case "obsTestar": Experimentar(); return;
+            }
+            LembrarConfig();
+        }
+
+        private void Experimentar()
+        {
+            if (!PodeSegurar) return;
+            Falar("Imagem parada por 2 segundos. Olhe no OBS.");
+            _quadro.Partir(Experimentando, parada =>
+            {
+                if (parada) _quadro.Chegou(Experimentando, Experiencia, _relogio());
+                else Falar("O OBS não segurou a imagem");
+            }, _relogio());
+        }
+
+        private void VoltouAoVivo(string destino) { if (destino == Experimentando) Falar("A imagem voltou ao vivo"); }
+
+        private ObsPainel DesenharObs() => new ObsPainel
+        {
+            Configurado = _config.Obs != null,
+            Ligado = _estadoObs.Ligado,
+            Problema = _estadoObs.Problema,
+            Fontes = _estadoObs.Fontes.Select(f => f.Nome).ToArray(),
+            Usadas = FontesDaCamera(),
+            Segura = _config.Obs?.Segura ?? true,
+            Folga = _config.Obs?.Folga ?? 1,
+            Parada = _quadro.Ativa
+        };
 
         // ---------- presets ----------
 
@@ -513,6 +649,8 @@ namespace ControlePTZ.Nucleo
         {
             EstadoCamera antes = _camera;
             _camera = nova;
+            if (nova.Conectada) _quadro.Viajando(nova.Viajando, Folga, _relogio());
+            else _quadro.Largar();
             if (nova.Conectada && (!antes.Conectada || antes.Chave != nova.Chave))
             {
                 if (_config.UltimaChave != nova.Chave)
@@ -590,6 +728,7 @@ namespace ControlePTZ.Nucleo
             if (!_camera.Conectada) { Falar(_camera.Problema ?? "A câmera não está conectada."); return; }
             _atual = null;
             _gravando = false;
+            _quadro.Largar();
             _teste = new TestePainel { Rodando = true, Etapa = "Começando" };
             _motor(new Pedido { Tipo = "testar" });
         }
@@ -652,6 +791,7 @@ namespace ControlePTZ.Nucleo
             Teste = _teste,
             Cameras = ComARede(),
             Escolhida = _config.Camera,
+            Obs = DesenharObs(),
             Trocados = Trocados
         };
 

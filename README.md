@@ -8,9 +8,9 @@ A câmera pode estar ligada por USB (padrão UVC), pela rede ou por cabo serial 
 
 ## O que já foi testado
 
-O teclado, as cenas e o painel foram testados com uma câmera simulada. O USB foi testado com uma webcam comum, que aceita brilho e contraste mas não se move. O VISCA foi testado com um programa que imita a câmera.
+O teclado, as cenas e o painel foram testados com uma câmera simulada. O USB foi testado com uma webcam comum, que aceita brilho e contraste mas não se move. O VISCA e a ligação com o OBS foram testados com programas que imitam a câmera e o servidor do OBS 33.
 
-O primeiro uso em uma câmera PTZ foi na HCSTVCON HC-HK10UH, por USB, com o OBS transmitindo. O zoom funcionou. Ela aceita o comando de girar e não sai do lugar, então o programa passa a mandar a posição, e assim as setas para os lados funcionaram. As setas para cima e para baixo quase não andavam, e a 1.1.1 corrige a velocidade delas. Essa correção, por enquanto, só foi testada com uma câmera simulada.
+O primeiro uso em uma câmera PTZ foi na HCSTVCON HC-HK10UH, por USB, com o OBS transmitindo. O zoom funcionou. Ela aceita o comando de girar e não sai do lugar, então o programa passa a mandar a posição, e assim as setas para os lados funcionaram. Com a seta segurada, o movimento sai em lances: um vídeo da tela mostrou que ela trata cada posição como um movimento completo, com arranque e freada, e leva perto de 0,28 segundo em cada um.
 
 O botão "Testar…" mexe em cada função e mostra o que a câmera obedeceu.
 
@@ -47,6 +47,19 @@ Combinações com Ctrl, Alt ou a tecla Windows continuam indo para os outros pro
 Se as setas saírem ao contrário, como em uma câmera presa de cabeça para baixo, clique no nome da câmera e use os botões ⇄ e ⇅.
 
 O programa guarda como cada câmera anda, para a seta responder no primeiro toque. Se um dia o movimento ficar aos trancos, clique no nome da câmera e escolha ela de novo na lista, que ele descobre outra vez.
+
+## Troca de cena com a imagem parada
+
+Com uma câmera só, ir de uma cena a outra mostra o giro na live. Ligado ao OBS, o programa segura a imagem de agora, leva a câmera e volta ao vivo quando ela chega. O som continua.
+
+1. No OBS, abra Ferramentas e "Configurações do servidor WebSocket".
+2. Marque "Ativar servidor WebSocket", clique em Aplicar e em "Mostrar informações da conexão".
+3. Copie a senha do servidor. No Controle PTZ, clique em OBS, cole a senha e clique em "Conectar".
+4. Fora do ar, clique em "Experimentar". A imagem da câmera fica parada por 2 segundos no OBS.
+
+Não é preciso criar cenas nem instalar plugins. Enquanto a câmera anda, o programa põe nela o filtro "Atraso de vídeo (Async)", que já vem no OBS, e tira em seguida. Se alguém mexer nas setas ou no zoom, a imagem volta na hora. Se a câmera não chegar, volta em até 6 segundos.
+
+Com mais de uma câmera no OBS, toque na que este programa controla. Se a imagem voltar antes de a câmera parar, escolha "Mais" na espera. A senha fica cifrada pelo Windows e só serve para o seu usuário neste computador.
 
 ## O que funciona em cada conexão
 
@@ -85,6 +98,8 @@ O resultado é um arquivo só, `src/ControlePTZ/bin/Release/net48/ControlePTZ.ex
 ## Por dentro
 
 O mesmo `.exe` roda em dois processos. O painel recebe as teclas e o mouse, e o motor fala com a câmera. A cada 100 ms o painel confirma que a tecla continua apertada, e sem confirmação por 500 ms o motor para a câmera. Se o motor travar, o painel liga outro, e a primeira ordem dele é parar a câmera. A parada também vai de novo quando o cabo ou a rede volta depois de cair com a câmera girando.
+
+Para segurar a imagem, o painel fala com o OBS pelo servidor WebSocket dele, só neste computador. Quatro vezes por segundo ele renova o filtro, e assim o OBS não acumula quadros na memória. Se o programa travar com a imagem parada, ela volta a andar em 2,5 segundos, atrasada, e se acerta quando ele abre de novo.
 
 O trecho do USB foi comparado com oito projetos que já movem câmeras UVC no Windows: veja a [conferência do USB](docs/conferencia-usb.md).
 
