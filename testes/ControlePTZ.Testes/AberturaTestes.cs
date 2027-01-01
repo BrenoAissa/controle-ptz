@@ -91,7 +91,7 @@ namespace ControlePTZ.Testes
         }
 
         [Fact]
-        public void O_que_a_1_4_guardou_continua_valendo_e_as_fotos_saem_do_computador()
+        public void O_que_a_1_4_guardou_continua_valendo_com_as_capturas()
         {
             using (var pasta = new PastaTemporaria())
             {
@@ -102,10 +102,11 @@ namespace ControlePTZ.Testes
                     + "\"Segura\":true,\"Cobre\":true,\"Cobertura\":\"Celular\",\"Junto\":true,\"Fonte\":null,\"Folga\":2},\"VersaoDispensada\":null}");
                 File.WriteAllText(Path.Combine(pasta.Caminho, "presets.json"),
                     "{\"Cenas\":{\"4\":{\"Nome\":\"Mesa\",\"Obs\":\"PREGADOR\"}},\"Posicoes\":{\"usb-1111-2222\":{\"4\":{\"Pan\":30,\"Tilt\":5,\"Zoom\":200}}}}");
-                using (var a = new Aplicativo(pasta))
+                var obs = new ObsDeMentira();
+                using (var a = new Aplicativo(pasta, obs: obs))
                 {
-                    Assert.False(Directory.Exists(fotos));
-                    Assert.Equal(2, a.Tela().Velocidade);
+                    Assert.Equal("uma pessoa no palco", Encoding.UTF8.GetString(new Armazem(pasta.Caminho).LerFoto(a.Numero(4).Foto) ?? new byte[0]));
+                    Assert.Equal(new object[] { 2, 4460 }, new object[] { a.Tela().Velocidade, obs.Porta });
                     Assert.Equal(new[] { "Mesa", "pronta" }, new[] { a.Numero(4).Nome, a.Numero(4).Estado });
                     a.Pedidos.Clear();
                     a.Toque(Tecla.N4);

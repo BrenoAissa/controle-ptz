@@ -15,12 +15,15 @@ namespace ControlePTZ.Testes
         public readonly Tomadas Tomadas;
         public readonly List<Pedido> Pedidos = new List<Pedido>();
         public Central Central { get; private set; }
+        private readonly ObsDeMentira _obs;
         public Action CadaPasso;
         private MotorCamera _motor;
         private readonly bool _pastaPropria;
 
-        public Aplicativo(PastaTemporaria pasta = null, Action<Recursos> muda = null, string chave = "usb-1111-2222", bool ligada = true, Func<ICamera, Func<long>, ICamera> monta = null)
+        public Aplicativo(PastaTemporaria pasta = null, Action<Recursos> muda = null, string chave = "usb-1111-2222", bool ligada = true, Func<ICamera, Func<long>, ICamera> monta = null, ObsDeMentira obs = null)
         {
+            _obs = obs;
+            if (obs != null) obs.A = this;
             _pastaPropria = pasta == null;
             Pasta = pasta ?? new PastaTemporaria();
             Tomadas = new Tomadas(() => Agora);
@@ -32,7 +35,7 @@ namespace ControlePTZ.Testes
         {
             var eventos = new Queue<Evento>();
             _motor = new MotorCamera(Tomadas, eventos.Enqueue);
-            Central = new Central(p => { Pedidos.Add(p); _motor.Receber(p, Agora); }, new Armazem(Pasta.Caminho), () => Agora);
+            Central = new Central(p => { Pedidos.Add(p); _motor.Receber(p, Agora); }, new Armazem(Pasta.Caminho), () => Agora, _obs);
             _eventos = eventos;
             Central.Comecar();
             Esperar(500);
@@ -55,6 +58,7 @@ namespace ControlePTZ.Testes
                 Agora += 10;
                 _motor.Tick(Agora);
                 while (_eventos.Count > 0) Central.Receber(_eventos.Dequeue());
+                _obs?.Passo();
                 if (Agora % 50 == 0) Central.Tick();
                 CadaPasso?.Invoke();
             }
@@ -69,6 +73,8 @@ namespace ControlePTZ.Testes
         public int Pan => Camera.Ler(Eixo.Pan).Value;
         public int Tilt => Camera.Ler(Eixo.Tilt).Value;
         public int Zoom => Camera.Ler(Eixo.Zoom).Value;
+        /// <summary>O que a câmera está mostrando agora.</summary>
+        public string Onde => $"{Pan} {Tilt} {Zoom}";
         public EstadoPainel Tela() => Central.Estado();
         public string Mensagem => Tela().Mensagem;
         public TeclaPainel Numero(int n) => Tela().Teclas[n];
@@ -819,7 +825,7 @@ namespace ControlePTZ.Testes
         {
             string html;
             using (var leitor = new System.IO.StreamReader(typeof(Central).Assembly.GetManifestResourceStream("painel.html"))) html = leitor.ReadToEnd();
-            string[] daJanela = { "modo", "digitando", "copiar", "pronta", "baixar" };
+            string[] daJanela = { "modo", "digitando", "copiar", "pronta", "foto", "baixar" };
             IEnumerable<string> nomes = System.Text.RegularExpressions.Regex.Matches(html, @"manda\('(\w+)'|data-[ap]=""(\w+)""").Cast<System.Text.RegularExpressions.Match>()
                 .Select(m => m.Groups[1].Value + m.Groups[2].Value).Distinct().Except(daJanela);
             Assert.True(nomes.Count() > 15, string.Join(" ", nomes));

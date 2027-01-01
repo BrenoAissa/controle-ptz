@@ -23,6 +23,7 @@ namespace ControlePTZ.Windows
         private readonly Thread _thread;
         private readonly Central _central;
         private readonly ClienteMotor _cliente;
+        private readonly ClienteObs _obs;
         private readonly bool _avisaVersao;
         private volatile bool _fim;
         private string _ultimo;
@@ -36,7 +37,8 @@ namespace ControlePTZ.Windows
             _registro = registro;
             _avisaVersao = avisaVersao;
             _cliente = new ClienteMotor(Assembly.GetExecutingAssembly().Location, e => Enfileirar(() => Receber(e)), registro.Escrever);
-            _central = new Central(_cliente.Mandar, new Armazem(pasta), () => _relogio.ElapsedMilliseconds);
+            _obs = new ClienteObs(e => Enfileirar(() => _central.MudouOObs(e)), (pedido, jpg) => Enfileirar(() => _central.Fotografou(pedido, jpg)), registro.Escrever);
+            _central = new Central(_cliente.Mandar, new Armazem(pasta), () => _relogio.ElapsedMilliseconds, _obs);
             _thread = new Thread(Rodar) { IsBackground = true, Name = "Central", Priority = ThreadPriority.AboveNormal };
         }
 
@@ -61,6 +63,7 @@ namespace ControlePTZ.Windows
         {
             _fim = true;
             _thread.Join(1000);
+            _obs.Dispose();
             _cliente.Dispose();
         }
 

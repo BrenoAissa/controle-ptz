@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
 <title>Controle PTZ</title>
 <style>
 /* Letra, ícones, medidas e cores são os do Windows 11, para o painel parecer parte dele.
@@ -95,9 +95,16 @@ button{cursor:default;touch-action:none;padding:0;border:0;background:none;borde
 .k.p span{bottom:.5em}
 .k.vazia,.k.livre{background:none;border-color:var(--borda);color:var(--fraco)}
 .k.livre{color:var(--apagado)}
+/* a captura do que a tecla enquadra, escurecida só atrás do número e do nome */
+.k.com{color:#fff;border-color:transparent;text-shadow:0 1px 2px #000c;background:linear-gradient(#0000 45%,#000b),linear-gradient(115deg,#000a,#0000 42%),var(--foto) center/cover}
+.k.com:hover{background:linear-gradient(#0000 45%,#0008),linear-gradient(115deg,#0007,#0000 42%),var(--foto) center/cover}
+.k.com.com[aria-current=true]{color:#fff;box-shadow:inset 0 0 0 3px var(--destaque);background:linear-gradient(115deg,#000a,#0000 42%),var(--foto) center/cover}
+.k.com[aria-current=true] span{left:0;right:0;bottom:0;padding:.2em .65em .45em;background:var(--destaque);color:var(--no-destaque);text-shadow:none}
 /* para onde a câmera está indo */
 .k[aria-busy=true]{border-color:var(--destaque);background:color-mix(in srgb,var(--destaque) 16%,var(--tecla));animation:vai .6s ease-in-out infinite alternate}
 @keyframes vai{to{background:color-mix(in srgb,var(--destaque) 45%,var(--tecla))}}
+.k.com[aria-busy=true]{background:linear-gradient(#0000 45%,#000b),linear-gradient(115deg,#000a,#0000 42%),var(--foto) center/cover;animation-name:vaicom}
+@keyframes vaicom{from{box-shadow:inset 0 0 0 3px var(--destaque)}to{box-shadow:inset 0 0 0 3px var(--destaque),inset 0 0 0 99px color-mix(in srgb,var(--destaque) 45%,transparent)}}
 .k.k:disabled,.k.k:disabled:hover{background:none;border-color:var(--traco);color:var(--apagado)}
 .k:disabled :is(kbd,span){color:inherit}
 .k[aria-current=true]{background:var(--destaque);color:var(--no-destaque);border-color:transparent}
@@ -178,7 +185,11 @@ button{cursor:default;touch-action:none;padding:0;border:0;background:none;borde
 .folha header .liga[aria-pressed=false]::after{opacity:0}
 .folha header .liga:disabled{color:var(--apagado);background:none}
 .visca{display:grid;gap:6px}.visca strong{font-weight:600}
-#porta{flex:0 0 100px}
+#porta,#oporta{flex:0 0 100px}
+.passos{padding:0 0 0 18px;font:400 12px/16px var(--miuda);color:var(--fraco);display:grid;gap:2px}
+.passos b{font-weight:600;color:var(--texto)}
+.obsfora,.obsdentro{display:grid;gap:10px;min-height:0}
+.folha p.ruim{color:var(--texto)}.folha p.ruim::before{content:"\E783";font:400 14px/1 var(--icone);color:var(--erro);margin-right:8px;vertical-align:-1px}
 /* o resultado do teste usa o lugar das teclas: aparece quase inteiro de uma vez */
 .resultado .teclas{display:none}
 .app.resultado .corpo{grid-template:minmax(0,1fr)/minmax(0,1fr)}
@@ -198,7 +209,7 @@ button{cursor:default;touch-action:none;padding:0;border:0;background:none;borde
 /* modo compacto: só as cenas e onde a câmera está, para ficar por cima do OBS */
 .so-mini{display:none}
 .app.mini{display:grid;grid-template:36px minmax(0,1fr)/minmax(0,1fr) auto}
-.mini .dir,.mini .aviso,.mini #desfaz,.mini .k:not(.p):not([data-k=Virgula]),.mini .barra>.camera,.mini .barra>.ic:not(#bmini){display:none}
+.mini .dir,.mini .aviso,.mini #desfaz,.mini .k:not(.p):not([data-k=Virgula]),.mini .barra>.camera,.mini #bobs,.mini .barra>.ic:not(#bmini){display:none}
 .mini .so-mini{display:block}
 .mini .barra{grid-area:1/2;padding:0 6px 0 0}
 .mini .barra button{width:32px;height:30px}
@@ -216,7 +227,7 @@ button{cursor:default;touch-action:none;padding:0;border:0;background:none;borde
 .mini .k.k b{font-size:clamp(14px,min(10cqh,5cqw),30px)}
 .mini [data-k=Virgula] kbd{display:none}
 @media(prefers-reduced-motion:reduce){.k[aria-busy=true]{animation:none}.liga::after,.trilho i{transition:none}.k.sem::before{animation:none!important}}
-@media(forced-colors:active){.k[aria-current=true],[aria-pressed=true]{outline:3px solid Highlight;outline-offset:-3px}}
+@media(forced-colors:active){.k.com.k{background:Canvas;text-shadow:none}.k[aria-current=true],[aria-pressed=true]{outline:3px solid Highlight;outline-offset:-3px}}
 </style>
 </head>
 <body>
@@ -224,6 +235,7 @@ button{cursor:default;touch-action:none;padding:0;border:0;background:none;borde
  <div class="barra">
   <button class="camera" id="bcamera" title="Escolher ou testar a câmera"><i class="ic" aria-hidden="true">&#xE960;</i><span id="nome">Abrindo…</span><i class="ic" aria-hidden="true">&#xE70D;</i></button>
   <button class="escrito liga so-mini" id="bnum" aria-pressed="true" title="Teclado na câmera">Num</button>
+  <button class="escrito liga" id="bobs" aria-pressed="false" title="Captura das teclas, pelo OBS">OBS</button>
   <button class="ic liga" id="bajuda" aria-pressed="false" aria-label="Atalhos do teclado" title="Atalhos do teclado">&#xE765;</button>
   <button class="ic liga" id="bedita" aria-pressed="false" aria-label="Mudar os nomes" title="Mudar os nomes">&#xE70F;</button>
   <button class="ic liga" id="bfixa" aria-pressed="false" aria-label="Manter por cima das outras janelas" title="Manter por cima das outras janelas">&#xE718;</button>
@@ -269,6 +281,24 @@ button{cursor:default;touch-action:none;padding:0;border:0;background:none;borde
     <div class="lista" id="lista"></div>
     <div class="visca"><label for="ip"><strong>VISCA pela rede</strong>, com o IP da câmera</label>
      <div class="linha"><input class="escreve" id="ip" placeholder="192.168.1.100" autocomplete="off" spellcheck="false"><input class="escreve" id="porta" placeholder="Porta: auto" title="Vazia, o programa descobre a porta" aria-label="Porta" inputmode="numeric" maxlength="5" autocomplete="off"><button class="b" id="bip">Conectar</button></div></div>
+   </div>
+
+   <div class="folha" id="fobs" hidden>
+    <header><h2>Captura das teclas</h2><button class="ic" data-fecha aria-label="Fechar">&#xE711;</button></header>
+    <div class="obsfora" id="obsfora">
+     <p id="obsconta" aria-live="polite"></p>
+     <ol class="passos">
+      <li>No OBS, abra <b>Ferramentas</b> e <b>Configurações do servidor WebSocket</b>.</li>
+      <li>Marque <b>Ativar servidor WebSocket</b>, clique em Aplicar e em <b>Mostrar informações da conexão</b>.</li>
+      <li>Copie a senha do servidor e cole aqui.</li>
+     </ol>
+     <div class="linha"><input class="escreve" type="password" id="osenha" placeholder="Senha do servidor" aria-label="Senha do servidor" autocomplete="off" spellcheck="false"><input class="escreve" id="oporta" placeholder="Porta: 4455" aria-label="Porta do servidor" inputmode="numeric" maxlength="5" autocomplete="off"><button class="b" id="obsliga">Conectar</button></div>
+    </div>
+    <div class="obsdentro" id="obsdentro">
+     <p>Cada número mostra a imagem de quando foi gravado. Para trocar, grave de novo.</p>
+     <div class="lista" id="obsfontes"></div>
+    </div>
+    <div class="pe"><button class="b" id="obssai">Desconectar do OBS</button></div>
    </div>
 
    <div class="folha" id="ftestar" hidden>
@@ -332,6 +362,7 @@ const fala=t=>{const m=$('#msg');if(m.textContent===t)return;m.className='';m.te
 const relata=t=>{const el=$('#trel');if(el.dataset.t===t)return;el.dataset.t=t;
  el.replaceChildren(...t.split('\n').map(l=>{const m=/^\[(OK|ATENÇÃO|FALHOU)\] (.*)$/.exec(l),d=document.createElement('div');if(!m){d.textContent=l||'\u00a0';d.style.paddingLeft=0;return d}
   const i=document.createElement('i');i.className='ic';[d.className,i.textContent]={OK:['bom','\uE73E'],'ATENÇÃO':['talvez','\uE7BA'],FALHOU:['ruim','\uE711']}[m[1]];d.append(i,m[2]);return d}))};
+const fotos={}; // as capturas que já chegaram; a tela pede cada uma quando o nome dela aparece no estado
 const pinta=e=>{
  const encolheu=!!E&&!!E.Compacto!==!!e.Compacto,mini=!!e.Compacto;
  E=e;const c=e.Camera,procurando=/^(Procurando|Reconectando)/.test(c.Problema||''),app=$('#app');
@@ -345,6 +376,7 @@ const pinta=e=>{
  {const b=$('#bmini'),dica=mini?'Voltar ao painel inteiro':'Modo compacto, só com as cenas';texto(b,mini?'\uE740':'\uE73F');atr(b,'aria-label',dica);atr(b,'title',dica)}
  atr($('#bnum'),'aria-pressed',e.Modo);app.classList.toggle('resultado',!!e.Teste&&!e.Teste.Rodando);
  atr($('#bedita'),'aria-pressed',e.Editando);atr($('#bfixa'),'aria-pressed',e.Fixa);atr($('#bajuda'),'aria-pressed',folha==='ajuda');
+ const o=e.Obs||{Fontes:[]};atr($('#bobs'),'aria-pressed',!!o.Ligado&&!!o.Usada);
 
  const ap=e.Apertadas||[],liga={NumLock:e.Modo,Dividir:e.Gravando,Vezes:c.FocoAuto===true};
  for(const k in FUNCOES){const b=T(k);b.classList.toggle('afunda',ap.includes(k));atr(b,'aria-busy',e.Destino===k);if(k in liga)atr(b,'aria-pressed',liga[k])}
@@ -354,6 +386,8 @@ const pinta=e=>{
   b.className='k p '+t.Estado+(ap.includes('N'+n)?' afunda':'');
   nomeia('N'+n,t.Nome||(t.Estado==='livre'?'Livre':''));
   atr(b,'aria-current',t.Atual);atr(b,'aria-busy',e.Destino==='N'+n);atr(b,'aria-selected',e.Selecionada===n);
+  {const f=!mini&&c.Conectada&&t.Foto||'';if(f&&fotos[f]===undefined){fotos[f]='';manda('foto',{V:f})}
+   const dados=f&&fotos[f];b.classList.toggle('com',!!dados);if(b.dataset.foto!==(dados?f:'')){b.dataset.foto=dados?f:'';b.style.setProperty('--foto',dados?`url(${dados})`:'none')}}
   b.dataset.dica=e.Gravando?'Gravar aqui':t.Estado==='pronta'?'Ir para esta cena':'Mire a câmera, aperte Gravar e depois este número'});
  T('Dividir').dataset.dica=e.Gravando?'Desistir de gravar':'Grava a posição da câmera no próximo número';
 
@@ -371,7 +405,7 @@ const pinta=e=>{
 
  /* páginas no lugar dos controles */
  const teste=e.Teste,qual=teste?'teste':e.Editando?'editor':folha;
- for(const [id,x] of [['editor','editor'],['fcamera','camera'],['ftestar','testar'],['fteste','teste'],['fajuda','ajuda']])$('#'+id).hidden=qual!==x;
+ for(const [id,x] of [['editor','editor'],['fcamera','camera'],['ftestar','testar'],['fteste','teste'],['fajuda','ajuda'],['fobs','obs']])$('#'+id).hidden=qual!==x;
  $('#dir').classList.toggle('coberta',!!qual);
  if(teste){const r=teste.Rodando;texto($('#ttitulo'),r?'Testando a câmera…':'Resultado do teste');$('#ttrilho').hidden=$('#tetapa').hidden=$('#tpara').hidden=!r;$('#trel').hidden=$('#tcopia').hidden=$('#tfecha').hidden=r;
   $('#ttrilho i').style.width=Math.round((teste.Progresso||0)*100)+'%';texto($('#tetapa'),teste.Etapa||'');relata(teste.Relatorio||'')}
@@ -383,6 +417,14 @@ const pinta=e=>{
  if(qual==='camera'){const l=[{Id:'auto',Nome:'Achar sozinho no USB'},...(e.Cameras||[])],chave=JSON.stringify([l,e.Escolhida]),onde=$('#lista');
   if(onde.dataset.c!==chave){onde.dataset.c=chave;onde.replaceChildren(...l.map(x=>{const b=document.createElement('button'),f=document.createElement('i');f.className='ic';f.textContent=x.Id==='auto'?'\uE71E':x.Id==='simulada'?'\uE7FC':x.Id.startsWith('serial')?'\uECF0':x.Id.startsWith('rede')?'\uE968':'\uE960';b.append(f,x.Nome);b.setAttribute('aria-pressed',x.Id===e.Escolhida);b.onclick=()=>{manda('camera',{V:x.Id});abre(null)};return b}))}
   const rede=l.find(x=>x.Id.startsWith('rede:'));if(rede&&!$('#ip').value&&!document.activeElement.closest('.visca'))[,$('#ip').value,$('#porta').value='']=rede.Id.split(':')}
+ if(qual==='obs'){
+  $('#obsfora').hidden=!!o.Ligado;$('#obsdentro').hidden=!o.Ligado;$('#obssai').hidden=!o.Configurado;
+  const conta=$('#obsconta');conta.classList.toggle('ruim',!!o.Problema);
+  texto(conta,o.Problema==='senha'?'A senha não confere. Copie de novo no OBS e cole aqui.':o.Problema?'O OBS não respondeu. Abra o OBS e confira os passos.':o.Configurado?'Ligando ao OBS…':'Ao gravar uma cena, o número dela mostra a imagem. Ela é copiada do OBS, e nada na live muda.');
+  const onde=$('#obsfontes'),chave=JSON.stringify([o.Fontes,o.Usada]);
+  if(onde.dataset.c!==chave){onde.dataset.c=chave;const recado=document.createElement('p');
+   recado.textContent=!o.Fontes.length?'Não achei câmera no OBS. Ela entra lá como Dispositivo de captura de vídeo.':o.Usada?'':'Qual destas é a câmera que este programa controla?';
+   onde.replaceChildren(...(recado.textContent?[recado]:[]),...o.Fontes.map(n=>{const b=document.createElement('button'),f=document.createElement('i');f.className='ic';f.textContent='\uE714';b.append(f,n);b.setAttribute('aria-pressed',n===o.Usada);b.onclick=()=>manda('obsFonte',{V:n});return b}))}}
 };
 const abre=x=>{if(E&&E.Compacto&&x)manda('compacto');folha=folha===x?null:x;if(folha==='camera')manda('cameras');if(E&&E.Editando&&folha)manda('editar');if(E)pinta(E)};
 
@@ -426,6 +468,9 @@ $$('[data-folha]').forEach(b=>b.addEventListener('click',()=>abre(b.dataset.folh
 $$('[data-fecha]').forEach(b=>b.addEventListener('click',()=>abre(null)));
 $('#bcamera').onclick=$('#avisobotao').onclick=()=>abre('camera');
 $('#bajuda').onclick=()=>abre('ajuda');
+$('#bobs').onclick=()=>abre('obs');$('#obssai').onclick=()=>manda('obsDesligar');
+const ligaObs=()=>{const s=$('#osenha');manda('obsLigar',{V:s.value,N:+$('#oporta').value.trim()||0});s.value='';s.blur()};
+$('#obsliga').onclick=ligaObs;
 $('#bedita').onclick=()=>{folha=null;manda('editar')};
 $('#bfixa').onclick=()=>manda('fixar');
 $('#bmini').onclick=()=>{folha=null;manda('compacto')};
@@ -437,7 +482,7 @@ $('#eapaga').onclick=()=>manda('apagar');
 $('#enome').oninput=e=>manda('nome',{V:e.target.value});
 const conecta=()=>{const ip=$('#ip').value.trim(),porta=$('#porta').value.trim();if(!ip)return;manda('camera',{V:'rede:'+ip+(porta&&!ip.includes(':')?':'+porta:'')});abre(null)};
 $('#bip').onclick=conecta;
-for(const [id,pronto] of [['#enome',()=>$('#enome').blur()],['#ip',conecta],['#porta',conecta]]){const el=$(id);
+for(const [id,pronto] of [['#enome',()=>$('#enome').blur()],['#ip',conecta],['#porta',conecta],['#osenha',ligaObs],['#oporta',ligaObs]]){const el=$(id);
  el.addEventListener('focus',()=>manda('digitando',{D:true}));el.addEventListener('blur',()=>manda('digitando',{D:false}));
  el.addEventListener('keydown',e=>{if(e.key==='Enter')pronto()})}
 $('#btesta').onclick=()=>{folha=null;manda('testar')};
@@ -453,7 +498,7 @@ const ajusta=()=>{const app=$('#app'),W=innerWidth,H=innerHeight,mini=!!E&&!!E.C
 addEventListener('resize',ajusta);ajusta();
 
 window.recebe=pinta;
-if(ponte){ponte.addEventListener('message',e=>pinta(e.data));manda('pronta')}
+if(ponte){ponte.addEventListener('message',e=>{if(e.data.Foto){fotos[e.data.Foto]=e.data.Dados;if(E)pinta(E)}else pinta(e.data)});manda('pronta')}
 }
 </script>
 </body>

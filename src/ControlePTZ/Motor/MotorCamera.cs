@@ -573,6 +573,7 @@ namespace ControlePTZ.Motor
             return new EstadoCamera
             {
                 Conectada = true,
+                Id = _aberta.Id,
                 Nome = _aberta.Nome ?? _camera.Nome,
                 Chave = _aberta.Chave,
                 Tem = Capacidades(r).ToArray(),

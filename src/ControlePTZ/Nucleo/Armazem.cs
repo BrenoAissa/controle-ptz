@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 using ControlePTZ.Motor;
 
@@ -20,6 +21,17 @@ namespace ControlePTZ.Nucleo
         public Dictionary<string, Dictionary<string, Posicao>> Posicoes { get; set; } = new Dictionary<string, Dictionary<string, Posicao>>();
     }
 
+    /// <summary>A ligação com o OBS, de onde vem a captura de cada tecla. Só existe depois que a pessoa liga.</summary>
+    public sealed class ConfigObs
+    {
+        public const int PortaPadrao = 4455;
+        /// <summary>Cifrada pelo <see cref="Cofre"/>. Vazia: o OBS não pede senha.</summary>
+        public string Senha { get; set; }
+        public int Porta { get; set; } = PortaPadrao;
+        /// <summary>Câmera do OBS escolhida na mão. Nulo: o programa acha.</summary>
+        public string Fonte { get; set; }
+    }
+
     public sealed class Config
     {
         public int Velocidade { get; set; } = 1;
@@ -37,6 +49,7 @@ namespace ControlePTZ.Nucleo
         public List<string> PorPosicao { get; set; } = new List<string>();
         /// <summary>Modelo da câmera → o comando que a faz girar, e dar zoom, sem parar a cada passo.</summary>
         public Dictionary<string, JeitoDaCamera> Jeitos { get; set; } = new Dictionary<string, JeitoDaCamera>();
+        public ConfigObs Obs { get; set; }
         /// <summary>Janela pequena, só com as cenas.</summary>
         public bool Compacto { get; set; }
         /// <summary>Versão nova cujo aviso a pessoa dispensou.</summary>
@@ -95,18 +108,32 @@ namespace ControlePTZ.Nucleo
             File.Replace(novo, principal, Copia(nome, 1));
         }
 
-        /// <summary>A 1.4 guardava uma foto de cada cena, com gente. Nenhuma outra versão usa, então elas saem do computador.</summary>
-        public void ApagarFotos()
+        /// <summary>As capturas guardadas: uma por tecla de cada câmera.</summary>
+        public string[] Fotos() => Directory.Exists(PastaDasFotos) ? Directory.GetFiles(PastaDasFotos, "*.jpg").Select(Path.GetFileNameWithoutExtension).ToArray() : new string[0];
+
+        /// <summary>A nova entra no lugar da antiga.</summary>
+        public void GravarFoto(string nome, byte[] jpg)
         {
-            string pasta = Path.Combine(_pasta, "fotos");
-            if (!Directory.Exists(pasta)) return;
-            try
-            {
-                foreach (string foto in Directory.GetFiles(pasta, "*.jpg")) File.Delete(foto);
-                if (Directory.GetFileSystemEntries(pasta).Length == 0) Directory.Delete(pasta);
-            }
-            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { } // fica para a próxima abertura
+            Directory.CreateDirectory(PastaDasFotos);
+            string nova = Foto(nome) + ".novo";
+            File.WriteAllBytes(nova, jpg);
+            File.Delete(Foto(nome));
+            File.Move(nova, Foto(nome));
         }
+
+        public void ApagarFoto(string nome) => File.Delete(Foto(nome));
+
+        /// <param name="pedida">O nome da foto. A tela põe a versão depois do sinal de interrogação.</param>
+        /// <returns>Nulo se ela não existe.</returns>
+        public byte[] LerFoto(string pedida)
+        {
+            string nome = (pedida ?? "").Split('?')[0];
+            try { return nome != "" && nome == Path.GetFileName(nome) && File.Exists(Foto(nome)) ? File.ReadAllBytes(Foto(nome)) : null; }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException) { return null; }
+        }
+
+        private string PastaDasFotos => Path.Combine(_pasta, "fotos");
+        private string Foto(string nome) => Path.Combine(PastaDasFotos, nome + ".jpg");
 
         private string Principal(string nome) => Path.Combine(_pasta, nome + ".json");
         private string Copia(string nome, int numero) => Path.Combine(_pasta, "copias", $"{nome}-{numero}.json");

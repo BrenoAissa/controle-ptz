@@ -1,8 +1,7 @@
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
-using System.Net.Sockets;
-using System.Net;
+using System.Linq;
 using System.Threading;
 using System.Windows.Forms;
 using ControlePTZ.Nucleo;
@@ -87,30 +86,29 @@ namespace ControlePTZ.Testes
         }
 
         [Fact]
-        public void Quem_tinha_ligado_o_programa_ao_obs_abre_sem_que_ele_procure_o_obs()
+        public void Quem_ja_ligou_o_programa_ao_obs_grava_e_a_captura_aparece_na_tecla()
         {
             using (var pasta = new PastaTemporaria())
+            using (var obs = new ServidorObs())
             {
                 Directory.CreateDirectory(pasta.Caminho);
-                var obs = new TcpListener(IPAddress.Loopback, 0);
-                obs.Start();
-                try
+                File.WriteAllText(pasta.De("config.json"), "{\"Camera\":\"simulada\",\"Obs\":{\"Senha\":\"\",\"Porta\":" + obs.Porta + ",\"Segura\":true,\"Fonte\":null,\"Folga\":1}}"); // como a 1.5 guardava
+                EstadoPainel tela = null;
+                using (var regente = new Regente(pasta.Caminho, new Registro(pasta.Caminho)))
                 {
-                    File.WriteAllText(pasta.De("config.json"), "{\"Camera\":\"simulada\",\"Obs\":{\"Senha\":\"\",\"Porta\":" + ((IPEndPoint)obs.LocalEndpoint).Port
-                        + ",\"Segura\":true,\"Fonte\":null,\"Folga\":1}}");
-                    EstadoPainel tela = null;
-                    using (var regente = new Regente(pasta.Caminho, new Registro(pasta.Caminho)))
+                    void Espera(System.Func<bool> pronto, string oQue)
                     {
-                        regente.Mudou += (estado, json) => tela = estado;
-                        regente.Comecar();
-                        Stopwatch relogio = Stopwatch.StartNew();
-                        while (relogio.ElapsedMilliseconds < 8000 && tela?.Camera?.Conectada != true) Thread.Sleep(20);
-                        Assert.True(tela?.Camera?.Conectada, "a câmera não abriu");
-                        Thread.Sleep(500);
-                        Assert.False(obs.Pending(), "o programa ainda procurou o OBS");
+                        for (Stopwatch t = Stopwatch.StartNew(); !pronto(); Thread.Sleep(20)) Assert.True(t.ElapsedMilliseconds < 8000, "não aconteceu: " + oQue);
                     }
+                    regente.Mudou += (estado, json) => tela = estado;
+                    regente.Comecar();
+                    Espera(() => tela?.Camera?.Conectada == true && tela.Obs.Ligado, "abrir a câmera e ligar ao OBS");
+                    foreach (Tecla k in new[] { Tecla.Dividir, Tecla.N1 }) { regente.Postar(c => c.Tecla(k, true)); regente.Postar(c => c.Tecla(k, false)); }
+                    Espera(() => tela.Teclas[1].Foto != null, "a captura aparecer");
+                    byte[] foto = new Armazem(pasta.Caminho).LerFoto(tela.Teclas[1].Foto);
+                    Assert.Equal("foto de Câmera PTZ", System.Text.Encoding.UTF8.GetString(foto).Trim());
                 }
-                finally { obs.Stop(); }
+                Assert.Equal(new[] { "GetInputList", "GetInputSettings", "GetSourceScreenshot" }, obs.Pedidos.Distinct().OrderBy(p => p)); // só lê: nada na live muda
             }
         }
 

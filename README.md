@@ -2,13 +2,13 @@
 
 Programa para Windows 11 que comanda uma câmera PTZ pelo teclado numérico, pelas setas e pelo mouse, no mesmo computador do OBS. Cada número guarda uma cena (direção, zoom e foco), e um toque leva a câmera até ela.
 
-![Painel do Controle PTZ, com o teclado numérico das cenas, a direção, a velocidade, o zoom e os ajustes de imagem](docs/painel.png)
+![Painel do Controle PTZ, com o teclado numérico das cenas, a direção, a velocidade, o zoom e os ajustes de imagem. As capturas dos números são um palco desenhado para o exemplo](docs/painel.png)
 
 A câmera pode estar ligada por USB (padrão UVC), pela rede ou por cabo serial (protocolo VISCA). O programa usa só os controles da câmera e não abre o vídeo, que fica livre para o OBS.
 
 ## O que já foi testado
 
-O teclado, as cenas e o painel foram testados com uma câmera simulada. O USB foi testado com uma webcam comum, que aceita brilho e contraste mas não se move. O VISCA foi testado com um programa que imita a câmera.
+O teclado, as cenas e o painel foram testados com uma câmera simulada. O USB foi testado com uma webcam comum, que aceita brilho e contraste mas não se move. O VISCA foi testado com um programa que imita a câmera, e a captura dos números, com um que imita o OBS.
 
 O primeiro uso em uma câmera PTZ foi na HCSTVCON HC-HK10UH, por USB, com o OBS transmitindo. O zoom funcionou. Ela aceita o comando de girar e não sai do lugar, então o programa passa a mandar a posição, e assim as setas para os lados funcionaram. Com a seta segurada, o movimento saía em lances: um vídeo da tela mostrou que ela trata cada posição como um movimento completo, com arranque e freada. A 1.2.0 procura um comando que gire sem parar e, se não achar, anda em passos curtos. Isso ainda não foi testado nela.
 
@@ -38,6 +38,20 @@ A luz do Num Lock mostra de quem é o teclado. Acesa, o teclado numérico e as s
 Combinações com Ctrl, Alt ou a tecla Windows continuam indo para os outros programas.
 
 Uma gravação pode ser desfeita por 2 minutos, no botão ao lado do visor. Enquanto a câmera vai para uma cena, a tecla dela fica piscando.
+
+## A captura de cada número
+
+Cada número pode mostrar uma imagem do que está gravado nele. Ela é tirada quando você grava e só muda quando você grava de novo. Ir até a cena não mexe nela, e desfazer a gravação devolve a imagem de antes.
+
+O OBS é quem está com o vídeo da câmera, então a imagem é copiada de lá. O programa só lê, e nada na live muda. Os dois são ligados uma vez:
+
+1. No OBS, abra "Ferramentas" e "Configurações do servidor WebSocket".
+2. Marque "Ativar servidor WebSocket", clique em Aplicar e em "Mostrar informações da conexão".
+3. Copie a senha do servidor. No Controle PTZ, clique em OBS, cole a senha e clique em "Conectar".
+
+Com o OBS fechado, gravar funciona do mesmo jeito e a tecla fica sem imagem. Se houver mais de uma câmera no OBS, o botão OBS mostra qual é a usada e deixa escolher outra.
+
+Deixe a senha ligada no OBS, porque esse servidor atende também os outros computadores da rede. No Controle PTZ ela fica cifrada pelo Windows e só serve para o seu usuário neste computador.
 
 ## Modo compacto
 
@@ -79,7 +93,7 @@ Com a porta vazia, o programa tenta UDP 1259, TCP 5678, TCP 1259 e UDP 52381 (fo
 
 ## Onde ficam os dados
 
-As cenas e as configurações ficam em `%AppData%\ControlePTZ`, junto com as cinco últimas cópias. O arquivo `%LocalAppData%\ControlePTZ\registro.txt` anota conexões e erros.
+As cenas e as configurações ficam em `%AppData%\ControlePTZ`, junto com as cinco últimas cópias. As capturas ficam na pasta `fotos` de lá, um arquivo por número, e não saem do computador. O arquivo `%LocalAppData%\ControlePTZ\registro.txt` anota conexões e erros.
 
 O programa funciona sem internet e sem cadastro. Ao abrir, ele pergunta ao GitHub qual é a última versão publicada, e a pergunta não leva nada sobre a igreja ou a câmera.
 

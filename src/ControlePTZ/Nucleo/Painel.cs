@@ -22,6 +22,8 @@ namespace ControlePTZ.Nucleo
         /// <summary>livre: sem nome nem posição. vazia: tem nome e falta gravar. pronta: leva a câmera.</summary>
         public string Estado { get; set; }
         public bool Atual { get; set; }
+        /// <summary>Nome e versão da captura do que a tecla enquadra, para a tela pedir. Nulo: ela não tem.</summary>
+        public string Foto { get; set; }
     }
 
     public sealed class TestePainel
@@ -30,6 +32,18 @@ namespace ControlePTZ.Nucleo
         public double Progresso { get; set; }
         public string Etapa { get; set; }
         public string Relatorio { get; set; }
+    }
+
+    public sealed class ObsPainel
+    {
+        /// <summary>A pessoa já ligou o programa ao OBS uma vez.</summary>
+        public bool Configurado { get; set; }
+        public bool Ligado { get; set; }
+        /// <summary>"senha" não confere, "fechado" não respondeu. Nulo: nada de errado.</summary>
+        public string Problema { get; set; }
+        /// <summary>As câmeras que existem no OBS e a que este programa controla. Nula: a pessoa precisa dizer qual é.</summary>
+        public string[] Fontes { get; set; }
+        public string Usada { get; set; }
     }
 
     /// <summary>Tudo o que a tela precisa para se desenhar. Ela não guarda nada por conta própria.</summary>
@@ -59,6 +73,7 @@ namespace ControlePTZ.Nucleo
         public TestePainel Teste { get; set; }
         public CameraDisponivel[] Cameras { get; set; }
         public string Escolhida { get; set; }
+        public ObsPainel Obs { get; set; }
         /// <summary>Lados trocados nesta câmera: "x" para esquerda e direita, "y" para cima e baixo.</summary>
         public string Trocados { get; set; }
     }
