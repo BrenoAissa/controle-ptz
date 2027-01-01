@@ -61,6 +61,7 @@ namespace ControlePTZ.Testes
         public void Desce(Tecla t) => Central.Tecla(t, true);
         public void Sobe(Tecla t) => Central.Tecla(t, false);
         public void Toque(Tecla t, long ms = 80) { Desce(t); Esperar(ms); Sobe(t); }
+        public void Grave(int n) { Toque(Tecla.Dividir); Toque(Tecla.N0 + n); Esperar(200); }
         public void Tela(string a, Action<AcaoPainel> muda = null) { var x = new AcaoPainel { A = a }; muda?.Invoke(x); Central.Acao(x); }
         public Gravadora Camera => Tomadas.Aparelhos[0].Aberta;
         public int Pan => Camera.Ler(Eixo.Pan).Value;
@@ -75,7 +76,7 @@ namespace ControlePTZ.Testes
     public class CentralTestes
     {
         [Fact]
-        public void Segurar_o_numero_grava_e_tocar_leva_a_camera_de_volta()
+        public void Gravar_acende_e_o_numero_guarda_a_cena()
         {
             using (var a = new Aplicativo())
             {
@@ -84,8 +85,12 @@ namespace ControlePTZ.Testes
                 int gravado = a.Pan;
                 Assert.True(gravado > 5);
 
-                a.Toque(Tecla.N4, 1200);
+                a.Toque(Tecla.Dividir);
+                Assert.True(a.Tela().Gravando);
+                Assert.Equal("Gravar em qual número?", a.Mensagem);
+                a.Toque(Tecla.N4); a.Esperar(200);
                 Assert.Contains("Gravado no 4: 🍞 Ceia", a.Mensagem);
+                Assert.False(a.Tela().Gravando);
                 Assert.True(a.Tela().Desfazer);
                 Assert.Equal("pronta", a.Numero(4).Estado);
 
@@ -110,7 +115,7 @@ namespace ControlePTZ.Testes
                 Assert.Equal("livre", a.Numero(9).Estado);
                 a.Toque(Tecla.N1);
                 a.Esperar(1000);
-                Assert.Contains("segure o 1", a.Mensagem);
+                Assert.Contains("aperte Gravar e depois o 1", a.Mensagem);
                 Assert.Equal(0, a.Pan);
             }
         }
@@ -120,10 +125,134 @@ namespace ControlePTZ.Testes
         {
             using (var a = new Aplicativo())
             {
-                a.Toque(Tecla.N1, 1500);
+                a.Grave(1);
                 a.Esperar(500);
                 Assert.DoesNotContain(a.Pedidos, p => p.Tipo == "ir");
                 Assert.Single(a.Pedidos, p => p.Tipo == "ler");
+            }
+        }
+
+        [Fact]
+        public void Segurar_o_numero_leva_a_camera_na_hora_e_nunca_grava()
+        {
+            using (var a = new Aplicativo())
+            {
+                a.Grave(1);
+                a.Toque(Tecla.Direita, 900); a.Esperar(1000);
+                a.Pedidos.Clear();
+                a.Desce(Tecla.N1); a.Esperar(50);
+                Assert.Single(a.Pedidos, p => p.Tipo == "ir");
+                a.Esperar(3000); a.Sobe(Tecla.N1); a.Esperar(1000);
+                Assert.Single(a.Pedidos, p => p.Tipo == "ir");
+                Assert.DoesNotContain(a.Pedidos, p => p.Tipo == "ler");
+                Assert.Equal(0, a.Pan);
+            }
+        }
+
+        [Fact]
+        public void Gravar_vale_para_um_numero_so()
+        {
+            using (var a = new Aplicativo())
+            {
+                a.Grave(1);
+                a.Toque(Tecla.Direita, 900); a.Esperar(1000);
+                a.Toque(Tecla.N1); a.Esperar(4000);
+                Assert.Single(a.Pedidos, p => p.Tipo == "ler");
+                Assert.Equal(0, a.Pan);
+            }
+        }
+
+        [Fact]
+        public void Gravar_de_novo_desiste()
+        {
+            using (var a = new Aplicativo())
+            {
+                a.Toque(Tecla.Dividir); a.Toque(Tecla.Dividir);
+                Assert.False(a.Tela().Gravando);
+                Assert.Equal("Nada foi gravado", a.Mensagem);
+                a.Toque(Tecla.N1); a.Esperar(300);
+                Assert.DoesNotContain(a.Pedidos, p => p.Tipo == "ler");
+            }
+        }
+
+        [Fact]
+        public void Gravar_esquecido_se_apaga_sozinho()
+        {
+            using (var a = new Aplicativo())
+            {
+                a.Toque(Tecla.Dividir); a.Esperar(15000);
+                Assert.True(a.Tela().Gravando);
+                a.Esperar(10000);
+                Assert.False(a.Tela().Gravando);
+                Assert.Equal("Nada foi gravado", a.Mensagem);
+            }
+        }
+
+        [Fact]
+        public void Da_para_mirar_com_o_gravar_aceso()
+        {
+            using (var a = new Aplicativo())
+            {
+                a.Toque(Tecla.Dividir);
+                a.Toque(Tecla.Direita, 30000);
+                for (int i = 0; i < 3; i++) { a.Esperar(12000); a.Toque(i == 0 ? Tecla.Cima : i == 1 ? Tecla.Mais : Tecla.Vezes, 200); }
+                a.Esperar(12000); a.Tela("scroll", x => x.N = 1); a.Esperar(12000);
+                Assert.True(a.Tela().Gravando);
+                a.Toque(Tecla.N2); a.Esperar(500);
+                Assert.Contains("Gravado no 2", a.Mensagem);
+            }
+        }
+
+        [Fact]
+        public void Mirar_com_o_gravar_aceso_nao_troca_a_pergunta()
+        {
+            using (var a = new Aplicativo())
+            {
+                a.Grave(1);
+                a.Toque(Tecla.Dividir);
+                a.Tela("scroll", x => x.N = 1); a.Esperar(300);
+                a.Toque(Tecla.Direita, 500); a.Esperar(300);
+                Assert.Equal("Gravar em qual número?", a.Mensagem);
+                Assert.False(a.Numero(1).Atual);
+            }
+        }
+
+        [Fact]
+        public void Gravar_sem_camera_avisa_e_nao_acende()
+        {
+            using (var a = new Aplicativo(ligada: false))
+            {
+                a.Toque(Tecla.Dividir);
+                Assert.False(a.Tela().Gravando);
+                Assert.Equal("Sem câmera conectada não dá para gravar.", a.Mensagem);
+            }
+        }
+
+        [Fact]
+        public void Perder_a_camera_apaga_o_gravar()
+        {
+            using (var a = new Aplicativo())
+            {
+                a.Toque(Tecla.Dividir);
+                a.Tomadas.Aparelhos[0].Ligado = false; a.Esperar(4000);
+                Assert.False(a.Tela().Camera.Conectada);
+                Assert.False(a.Tela().Gravando);
+            }
+        }
+
+        [Fact]
+        public void Gravar_e_mudar_nomes_nao_ficam_ligados_juntos()
+        {
+            using (var a = new Aplicativo())
+            {
+                a.Toque(Tecla.Dividir);
+                a.Tela("editar");
+                Assert.Equal(new[] { true, false }, new[] { a.Tela().Editando, a.Tela().Gravando });
+                a.Toque(Tecla.Dividir);
+                Assert.Equal(new[] { false, true }, new[] { a.Tela().Editando, a.Tela().Gravando });
+                Assert.Equal("Gravar em qual número?", a.Mensagem);
+                a.Tela("testar"); a.Esperar(200);
+                Assert.False(a.Tela().Gravando);
             }
         }
 
@@ -132,9 +261,9 @@ namespace ControlePTZ.Testes
         {
             using (var a = new Aplicativo())
             {
-                a.Toque(Tecla.N1, 1200);
+                a.Grave(1);
                 a.Toque(Tecla.Direita, 900); a.Esperar(1000);
-                a.Toque(Tecla.N1, 1200);
+                a.Grave(1);
                 a.Tela("desfazer");
                 Assert.False(a.Tela().Desfazer);
                 a.Toque(Tecla.N1); a.Esperar(4000);
@@ -152,7 +281,7 @@ namespace ControlePTZ.Testes
                 {
                     a.Toque(Tecla.Direita, 900); a.Esperar(1000);
                     gravado = a.Pan;
-                    a.Toque(Tecla.N2, 1200);
+                    a.Grave(2);
                     a.Tela("brilho", x => x.N = 1);
                     a.Tela("brilho", x => x.N = 1);
                     a.Esperar(200);
@@ -171,7 +300,7 @@ namespace ControlePTZ.Testes
         {
             using (var pasta = new PastaTemporaria())
             {
-                using (var a = new Aplicativo(pasta)) { a.Toque(Tecla.N2, 1200); a.Esperar(200); }
+                using (var a = new Aplicativo(pasta)) { a.Grave(2); }
                 using (var a = new Aplicativo(pasta, chave: "usb-9999-0000"))
                 {
                     Assert.Equal("vazia", a.Numero(2).Estado);
@@ -355,7 +484,7 @@ namespace ControlePTZ.Testes
         {
             using (var a = new Aplicativo())
             {
-                a.Toque(Tecla.N1, 1200);
+                a.Grave(1);
                 a.Tela("editar"); a.Toque(Tecla.N1); a.Tela("apagar");
                 Assert.Equal("livre", a.Numero(1).Estado);
                 a.Tela("desfazer");
@@ -369,7 +498,7 @@ namespace ControlePTZ.Testes
         {
             using (var a = new Aplicativo())
             {
-                a.Toque(Tecla.N1, 1200);
+                a.Grave(1);
                 a.Tomadas.Aparelhos[0].Ligado = false;
                 a.Esperar(4000);
                 Assert.False(a.Tela().Camera.Conectada);
@@ -384,15 +513,18 @@ namespace ControlePTZ.Testes
         }
 
         [Fact]
-        public void Um_numero_de_cada_vez()
+        public void De_dois_numeros_quase_juntos_vale_o_ultimo()
         {
             using (var a = new Aplicativo())
             {
-                a.Desce(Tecla.N1); a.Esperar(300);
-                a.Desce(Tecla.N2); a.Esperar(1200);
-                a.Sobe(Tecla.N2); a.Sobe(Tecla.N1);
-                Assert.Equal("pronta", a.Numero(1).Estado);
-                Assert.Equal("vazia", a.Numero(2).Estado);
+                a.Grave(1);
+                a.Toque(Tecla.Direita, 900); a.Esperar(1000);
+                int gravado = a.Pan;
+                a.Grave(2);
+                a.Desce(Tecla.N1); a.Esperar(60); a.Desce(Tecla.N2); a.Esperar(60);
+                a.Sobe(Tecla.N1); a.Esperar(60); a.Sobe(Tecla.N2); a.Esperar(4000);
+                Assert.Equal(gravado, a.Pan);
+                Assert.True(a.Numero(2).Atual);
             }
         }
 
@@ -403,7 +535,7 @@ namespace ControlePTZ.Testes
             {
                 a.Toque(Tecla.Direita, 900); a.Esperar(1000);
                 int gravado = a.Pan;
-                a.Toque(Tecla.N3, 1200); a.Esperar(200);
+                a.Grave(3);
                 a.Toque(Tecla.Esquerda, 1500); a.Esperar(500);
                 a.Toque(Tecla.N3); a.Esperar(4000);
                 Assert.Equal(gravado, a.Pan);
@@ -418,9 +550,9 @@ namespace ControlePTZ.Testes
             {
                 using (var a = new Aplicativo(pasta, r => r.PresetsNaCamera = true))
                 {
-                    Assert.Equal("Por VISCA, as cenas ficam na memória da câmera. Segure um número por 1 segundo para gravar.", a.Mensagem);
+                    Assert.Equal("Por VISCA, as cenas ficam na memória da câmera. Aperte Gravar e depois o número.", a.Mensagem);
                     Assert.Equal("vazia", a.Numero(3).Estado);
-                    a.Toque(Tecla.N3, 1200); a.Esperar(200);
+                    a.Grave(3);
                     Assert.Equal("pronta", a.Numero(3).Estado);
                 }
                 using (var a = new Aplicativo(pasta, r => r.PresetsNaCamera = true))
@@ -472,27 +604,11 @@ namespace ControlePTZ.Testes
         }
 
         [Fact]
-        public void Perder_o_teclado_no_meio_de_um_toque_nao_manda_a_camera_ir_nem_grava()
-        {
-            using (var a = new Aplicativo())
-            {
-                a.Toque(Tecla.N1, 1200);
-                a.Pedidos.Clear();
-                a.Desce(Tecla.N1); a.Esperar(300);
-                Assert.Equal(1, a.Tela().Segurando);
-                a.Central.SoltarTudo();
-                a.Esperar(1500);
-                Assert.Null(a.Tela().Segurando);
-                Assert.DoesNotContain(a.Pedidos, p => p.Tipo == "ir" || p.Tipo == "ler");
-            }
-        }
-
-        [Fact]
         public void Numero_apertado_com_a_seta_ainda_no_dedo_vai_ate_o_preset()
         {
             using (var a = new Aplicativo())
             {
-                a.Toque(Tecla.N1, 1200);
+                a.Grave(1);
                 a.Desce(Tecla.Direita); a.Esperar(1000);
                 a.Toque(Tecla.N1); a.Esperar(4000);
                 Assert.Equal(0, a.Pan);
@@ -507,7 +623,7 @@ namespace ControlePTZ.Testes
         {
             using (var a = new Aplicativo())
             {
-                a.Toque(Tecla.N1, 1200);
+                a.Grave(1);
                 Assert.True(a.Numero(1).Atual);
                 a.Toque(Tecla.Direita, 300);
                 Assert.False(a.Numero(1).Atual);
@@ -534,7 +650,7 @@ namespace ControlePTZ.Testes
         {
             using (var a = new Aplicativo())
             {
-                a.Toque(Tecla.N1, 1200); a.Esperar(200);
+                a.Grave(1);
                 a.Tela("editar"); a.Toque(Tecla.N1);
                 for (int i = 1; i <= 8; i++) { a.Tela("nome", x => x.V = "Pregação".Substring(0, i)); a.Esperar(200); }
                 a.Tela("editar");
@@ -628,7 +744,7 @@ namespace ControlePTZ.Testes
         {
             using (var pasta = new PastaTemporaria())
             {
-                using (var a = new Aplicativo(pasta)) { a.Toque(Tecla.N1, 1200); a.Esperar(200); a.Toque(Tecla.N2, 1200); a.Esperar(200); }
+                using (var a = new Aplicativo(pasta)) { a.Grave(1); a.Grave(2); }
                 System.IO.File.WriteAllText(pasta.De("presets.json"), "{");
                 using (var a = new Aplicativo(pasta))
                 {
@@ -721,11 +837,11 @@ namespace ControlePTZ.Testes
 
                 Ouvir();
                 a.Toque(Tecla.Direita, 500); Ouvir();
-                a.Toque(Tecla.N1, 1200); Ouvir();
+                a.Grave(1); Ouvir();
                 a.Toque(Tecla.Cima, 500); a.Toque(Tecla.N1); Ouvir(2000);
                 a.Tela("scroll", x => x.N = 2); Ouvir(100);
                 foreach (Tecla t in new[] { Tecla.Enter, Tecla.Virgula, Tecla.Vezes, Tecla.Vezes, Tecla.Dividir, Tecla.Dividir }) { a.Toque(t); Ouvir(3000); }
-                foreach (string acao in "brilho contraluz contraluz imagem focoPasso menu menu dormir dormir recalibrar editar editar fixar fixar".Split(' ')) { a.Tela(acao, x => x.N = 1); Ouvir(500); }
+                foreach (string acao in "brilho contraluz contraluz imagem focoPasso seguir seguir menu menu dormir dormir recalibrar editar editar fixar fixar".Split(' ')) { a.Tela(acao, x => x.N = 1); Ouvir(500); }
                 a.Tela("editar"); a.Toque(Tecla.N1); Ouvir(); a.Tela("apagar"); Ouvir(); a.Tela("desfazer"); Ouvir(); a.Tela("editar");
                 a.Central.DefinirModo(false); Ouvir(); a.Central.DefinirModo(true); Ouvir();
                 a.Esperar(10000); a.Tela("testar"); a.Esperar(60000); Ouvir();
@@ -768,8 +884,8 @@ namespace ControlePTZ.Testes
             {
                 using (var a = new Aplicativo(pasta))
                 {
-                    Assert.Equal("Mire com as setas e segure um número por 1 segundo para gravar a posição.", a.Mensagem);
-                    a.Toque(Tecla.N1, 1200);
+                    Assert.Equal("Mire com as setas, aperte Gravar e depois o número da cena.", a.Mensagem);
+                    a.Grave(1);
                 }
                 using (var a = new Aplicativo(pasta)) Assert.Equal("PTZ da igreja conectada", a.Mensagem);
             }
@@ -859,7 +975,7 @@ namespace ControlePTZ.Testes
                 string antes = a.Mensagem;
                 var tecla = (Tecla)Enum.Parse(typeof(Tecla), nome);
                 a.Desce(tecla); a.Esperar(500);
-                Assert.Null(a.Tela().Segurando);
+                Assert.False(a.Tela().Gravando);
                 a.Esperar(700); a.Sobe(tecla); a.Esperar(300);
                 Assert.Equal(antes, a.Mensagem);
                 Assert.Empty(a.Pedidos);
@@ -873,6 +989,7 @@ namespace ControlePTZ.Testes
         [InlineData("contraluz")]
         [InlineData("imagem")]
         [InlineData("focoPasso")]
+        [InlineData("seguir")]
         [InlineData("menu")]
         [InlineData("dormir")]
         [InlineData("recalibrar")]
@@ -898,7 +1015,7 @@ namespace ControlePTZ.Testes
                 a.Toque(Tecla.Direita, 300); a.Esperar(300);
                 Assert.Contains(a.Pedidos, p => p.Tipo == "mover");
                 a.Pedidos.Clear();
-                a.Toque(Tecla.N1); a.Esperar(100); a.Toque(Tecla.N1, 1200); a.Esperar(100);
+                a.Toque(Tecla.N1); a.Esperar(100); a.Grave(1); a.Esperar(100);
                 Assert.Equal("Movendo na mão", a.Mensagem);
                 Assert.Empty(a.Pedidos);
             }

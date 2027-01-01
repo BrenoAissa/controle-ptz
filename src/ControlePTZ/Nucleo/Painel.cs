@@ -39,8 +39,8 @@ namespace ControlePTZ.Nucleo
         public bool Modo { get; set; }
         public bool Editando { get; set; }
         public int? Selecionada { get; set; }
-        /// <summary>Número que está sendo segurado para gravar.</summary>
-        public int? Segurando { get; set; }
+        /// <summary>O Gravar está aceso, esperando o número da cena.</summary>
+        public bool Gravando { get; set; }
         public int Velocidade { get; set; }
         public string Mensagem { get; set; }
         public bool Desfazer { get; set; }

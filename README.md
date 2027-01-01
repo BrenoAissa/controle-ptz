@@ -26,14 +26,14 @@ A luz do Num Lock mostra de quem é o teclado. Acesa, o teclado numérico e as s
 
 | Tecla | O que faz |
 |---|---|
-| 0 a 9 | Um toque leva à cena. Segurar 1 segundo grava a posição atual, com botão para desfazer |
+| 0 a 9 | Levam a câmera até a cena |
+| / | Gravar. Fica aceso, e o próximo número guarda a posição atual, com botão para desfazer |
 | Setas | Movem a câmera enquanto estão seguradas |
 | Shift com as setas | Movem bem devagar |
 | + e − do teclado numérico, ou a roda do mouse sobre o painel | Zoom |
 | Enter do teclado numérico | Centro, com o zoom aberto |
 | Vírgula do teclado numérico | Volta para onde a câmera estava antes |
 | * | Foco automático ou travado |
-| / | Segue a pessoa (só por VISCA) |
 
 Combinações com Ctrl, Alt ou a tecla Windows continuam indo para os outros programas.
 
@@ -41,7 +41,7 @@ Combinações com Ctrl, Alt ou a tecla Windows continuam indo para os outros pro
 
 1. Ligue a câmera, abra o programa e espere o nome dela aparecer no alto do painel.
 2. Clique no nome e em "Testar…". A câmera se mexe sozinha por cerca de um minuto. Vale repetir com o OBS aberto.
-3. Enquadre cada lugar e segure o número por 1 segundo para gravar. Pelo USB, a direção é guardada em graus inteiros, então a câmera pode dar um pequeno ajuste nessa hora. O quadro que aparece depois dele é o que vai se repetir.
+3. Enquadre cada lugar, aperte Gravar e depois o número da cena. Pelo USB, a direção é guardada em graus inteiros, então a câmera pode dar um pequeno ajuste nessa hora. O quadro que aparece depois dele é o que vai se repetir.
 4. Clique no lápis para trocar nomes e emojis.
 
 Se as setas saírem ao contrário, como em uma câmera presa de cabeça para baixo, clique no nome da câmera e use os botões ⇄ e ⇅.

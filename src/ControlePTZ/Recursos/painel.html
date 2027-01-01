@@ -6,7 +6,8 @@
 <title>Controle PTZ</title>
 <style>
 /* Letra, ícones, medidas e cores são os do Windows 11, para o painel parecer parte dele.
-   Regra das cores: destaque cheio só na cena em que a câmera está. O que fica ligado tem o traço da barra de tarefas. */
+   Regra das cores: destaque cheio só na cena em que a câmera está. O que fica ligado tem o traço da barra de tarefas.
+   Vermelho é Gravar: a bolinha na tecla e, com ele aceso, a tecla inteira e a borda dos números que ele espera. */
 :root{color-scheme:light dark;--destaque-claro:#0067c0;--destaque-escuro:#4cc2ff;
  --fundo:#f3f3f3;--texto:#000000e4;--fraco:#0000009e;--apagado:#0000005c;
  --tecla:#fff;--funcao:#f9f9f9;--botao:#ffffffb3;--sobre:#f6f6f6;--aperta:#e9e9e9;--sutil:#0000000b;
@@ -80,8 +81,6 @@ button{cursor:default;touch-action:none;padding:0;border:0;background:none;borde
 .k b{right:.32em;top:.24em;font:400 clamp(20px,min(7.6cqh,6cqw),58px)/1.15 var(--figura)}
 .k b.ic{right:.6em;top:.6em;font:400 clamp(15px,min(5cqh,4.2cqw),32px)/1 var(--icone)}
 .k span{left:.65em;right:.3em;bottom:.8em;font:400 clamp(12px,min(4.3cqh,3.5cqw),22px)/1.25 var(--letra);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.k i{position:absolute;left:0;bottom:0;height:3px;width:0;background:var(--destaque)}
-.k.segura i{width:100%;transition:width 1s linear}
 [data-k=Mais],[data-k=Enter]{grid-row:span 2}
 [data-k=N0]{grid-column:span 2}
 .k:not(.p){background:var(--funcao)}
@@ -95,7 +94,10 @@ button{cursor:default;touch-action:none;padding:0;border:0;background:none;borde
 .k:disabled :is(kbd,span){color:inherit}
 .k[aria-current=true]{background:var(--destaque);color:var(--no-destaque);border-color:transparent}
 .k[aria-current=true] kbd{color:inherit}
-.k[aria-current=true] i{background:var(--no-destaque)}
+.k[data-k=Dividir]:enabled b{color:var(--erro)}
+.k[data-k=Dividir][aria-pressed=true]{background:#c42b1c;border-color:transparent}
+.k[data-k=Dividir][aria-pressed=true] :is(kbd,b,span){color:#fff}
+.app.grava .k.p{border-color:var(--erro)}
 .app.solto .k:not([data-k=NumLock]) kbd{opacity:.35}
 .app.edita .k:not(.p){opacity:.4}
 .k[aria-selected=true]{outline:2px solid var(--destaque);outline-offset:-2px}
@@ -140,7 +142,9 @@ button{cursor:default;touch-action:none;padding:0;border:0;background:none;borde
 .par{display:flex;align-items:center;gap:4px}
 .par span{flex:1}
 .par .b{min-width:40px;padding:0 9px}
-.tres{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.funcoes{display:flex;gap:4px}
+.funcoes .b{flex:1 0 auto;padding:0 6px}
+.funcoes .b.sem::before{margin-right:4px}
 
 /* páginas que entram no lugar dos controles */
 .folha{position:absolute;inset:0;display:flex;flex-direction:column;gap:10px;background:var(--fundo)}
@@ -212,7 +216,8 @@ button{cursor:default;touch-action:none;padding:0;border:0;background:none;borde
      <button class="b liga" id="fcontraluz" data-a="contraluz" data-dica="Clareia quem está contra a luz">Contraluz</button>
      <button class="b" id="fimagem" data-a="imagem" data-dica="Troca as cores: padrão, viva ou suave">Imagem</button>
     </div>
-    <div class="tres">
+    <div class="funcoes">
+     <button class="b liga" id="fseguir" data-a="seguir" data-dica="A câmera acompanha a pessoa sozinha">Seguir</button>
      <button class="b liga" id="fmenu" data-a="menu">Menu</button>
      <button class="b" id="frecalibrar" data-a="recalibrar">Recalibrar</button>
      <button class="b liga" id="fdormir" data-a="dormir">Dormir</button>
@@ -250,7 +255,8 @@ button{cursor:default;touch-action:none;padding:0;border:0;background:none;borde
    <div class="folha" id="fajuda" hidden>
     <header><h2>Atalhos do teclado</h2><button class="ic" data-fecha aria-label="Fechar">&#xE711;</button></header>
     <dl class="atalhos">
-     <dt>0 a 9</dt><dd>Toque para ir à cena. Segure 1 segundo para gravar a posição.</dd>
+     <dt>0 a 9</dt><dd>Levam a câmera até a cena.</dd>
+     <dt>/</dt><dd>Gravar. O próximo número guarda a posição da câmera.</dd>
      <dt>Setas</dt><dd>Movem a câmera enquanto você segura.</dd>
      <dt>Shift</dt><dd>Junto com as setas, move bem devagar.</dd>
      <dt>Roda</dt><dd>Zoom, com o mouse sobre o painel.</dd>
@@ -270,9 +276,9 @@ let E=null,folha=null,querFocar=false,medida=null;
 window.vestir=(claro,escuro)=>{const e=document.documentElement.style;e.setProperty('--destaque-claro',claro);e.setProperty('--destaque-escuro',escuro)};
 
 /* ---------- desenho das teclas: legenda, rótulo, ícone (faz uma vez) ou traço (fica ligado) ---------- */
-const FUNCOES={NumLock:['Num','Câmera'],Dividir:['/','Seguir','','seguir'],Vezes:['*','Foco auto','','focoAuto'],Menos:['−','Afastar','\uE71F','zoom'],Mais:['+','Aproximar','\uE8A3','zoom'],Enter:['Enter','Centro','\uE80F','centro'],Virgula:[',','Voltar','\uE7A7','voltar']};
+const FUNCOES={NumLock:['Num','Câmera'],Dividir:['/','Gravar','\uE7C8','presets'],Vezes:['*','Foco auto','','focoAuto'],Menos:['−','Afastar','\uE71F','zoom'],Mais:['+','Aproximar','\uE8A3','zoom'],Enter:['Enter','Centro','\uE80F','centro'],Virgula:[',','Voltar','\uE7A7','voltar']};
 $('#teclas').innerHTML=['NumLock','Dividir','Vezes','Menos','N7','N8','N9','Mais','N4','N5','N6','N1','N2','N3','Enter','N0','Virgula'].map(k=>{const f=FUNCOES[k];
- return `<button class="k${['NumLock','Dividir','Vezes'].includes(k)?' liga':''}" data-k="${k}"><kbd>${f?f[0]:k[1]}</kbd><b${f?' class="ic" aria-hidden="true"':''}>${f&&f[2]||''}</b><span>${f?f[1]:''}</span><i></i></button>`}).join('');
+ return `<button class="k${['NumLock','Vezes'].includes(k)?' liga':''}" data-k="${k}"><kbd>${f?f[0]:k[1]}</kbd><b${f?' class="ic" aria-hidden="true"':''}>${f&&f[2]||''}</b><span>${f?f[1]:''}</span></button>`}).join('');
 const T=k=>$(`.k[data-k="${k}"]`);
 const EMOJIS=['🎙️','📖','🙏','🎼','🎹','🥁','🎸','🎺','🙌','👫','⛪','🍞','🍷','💧','🕊️','🔥','👶','👪','💍','🎄','⭐','❤️','✝️','🖥️'];
 $('#eemo').innerHTML=EMOJIS.map(e=>`<button data-e="${e}" aria-label="Emoji ${e}">${e}</button>`).join('');
@@ -286,7 +292,7 @@ const NUNCA_NO_USB=['seguir','menu','dormir','recalibrar']; // sem câmera, o ca
 let tem=()=>true;
 const trava=e=>{const c=e.Camera,usb=!/^(rede|serial):/.test(e.Escolhida||'');
  tem=x=>x==='velocidade'?tem('mover')||tem('zoom'):c.Conectada?(c.Tem||[]).includes(x):!usb||!NUNCA_NO_USB.includes(x);
- $$('[data-tem]').forEach(b=>{const x=b.dataset.tem,edita=e.Editando&&x==='presets',sem=!tem(x)&&!edita;
+ $$('[data-tem]').forEach(b=>{const x=b.dataset.tem,edita=e.Editando&&/^N\d$/.test(b.dataset.k),sem=!tem(x)&&!edita;
   b.classList.toggle('sem',sem);if('disabled' in b)b.disabled=sem||!c.Conectada&&!edita;
   if(b.dataset.dica)b.title=sem?'':b.dataset.dica})};
 
@@ -297,7 +303,7 @@ const relata=t=>{const el=$('#trel');if(el.dataset.t===t)return;el.dataset.t=t;
   const i=document.createElement('i');i.className='ic';[d.className,i.textContent]={'✅':['bom','\uE73E'],'⚠️':['talvez','\uE7BA'],'❌':['ruim','\uE711']}[m[1]];d.append(i,m[2]);return d}))};
 const pinta=e=>{
  E=e;const c=e.Camera,procurando=/^(Procurando|Reconectando)/.test(c.Problema||''),app=$('#app');
- app.classList.toggle('solto',!e.Modo);app.classList.toggle('edita',e.Editando);app.classList.toggle('fora',!c.Conectada);
+ app.classList.toggle('solto',!e.Modo);app.classList.toggle('edita',e.Editando);app.classList.toggle('grava',e.Gravando);app.classList.toggle('fora',!c.Conectada);
  texto($('#nome'),c.Conectada?c.Nome:procurando?'Procurando a câmera…':'Sem câmera');
  $('#desfaz').hidden=!e.Desfazer;
  const av=e.Aviso||(!c.Conectada&&!procurando?c.Problema:'')||'';
@@ -305,14 +311,15 @@ const pinta=e=>{
  $('#visor').hidden=!!av&&av===e.Mensagem;fala(e.Mensagem||'');
  atr($('#bedita'),'aria-pressed',e.Editando);atr($('#bfixa'),'aria-pressed',e.Fixa);atr($('#bajuda'),'aria-pressed',folha==='ajuda');
 
- const ap=e.Apertadas||[],liga={NumLock:e.Modo,Dividir:!!c.Seguindo,Vezes:c.FocoAuto===true};
+ const ap=e.Apertadas||[],liga={NumLock:e.Modo,Dividir:e.Gravando,Vezes:c.FocoAuto===true};
  for(const k in FUNCOES){const b=T(k);b.classList.toggle('afunda',ap.includes(k));if(k in liga)atr(b,'aria-pressed',liga[k])}
- texto(T('NumLock').children[2],e.Modo?'Câmera':'Solto');texto(T('Vezes').children[2],c.FocoAuto===false?'Foco fixo':'Foco auto');texto(T('Dividir').children[2],c.Seguindo?'Seguindo':'Seguir');
+ texto(T('NumLock').children[2],e.Modo?'Câmera':'Solto');texto(T('Vezes').children[2],c.FocoAuto===false?'Foco fixo':'Foco auto');
  e.Teclas.forEach((t,n)=>{const b=T('N'+n);
-  b.className='k p '+t.Estado+(e.Segurando===n?' segura':'')+(ap.includes('N'+n)?' afunda':'');
+  b.className='k p '+t.Estado+(ap.includes('N'+n)?' afunda':'');
   texto(b.children[1],t.Emoji||'');texto(b.children[2],t.Nome||'Livre');
   atr(b,'aria-current',t.Atual);atr(b,'aria-selected',e.Selecionada===n);
-  b.dataset.dica=t.Estado==='pronta'?'Toque para ir. Segure 1 segundo para gravar de novo.':'Mire a câmera e segure 1 segundo para gravar.'});
+  b.dataset.dica=e.Gravando?'Gravar aqui':t.Estado==='pronta'?'Ir para esta cena':'Mire a câmera, aperte Gravar e depois este número'});
+ T('Dividir').dataset.dica=e.Gravando?'Desistir de gravar':'Grava a posição da câmera no próximo número';
 
  trava(e);
  $$('#mesa button').forEach(b=>b.classList.toggle('afunda',ap.includes(b.dataset.s)));
@@ -321,7 +328,7 @@ const pinta=e=>{
  $$('[data-lado]').forEach(b=>atr(b,'aria-pressed',(e.Trocados||'').includes(b.dataset.lado)));
  if(Date.now()-mexiNoZoom>1500)poeZoom((c.Zoom||0)*1000);
  texto($('#vezes'),c.Vezes?c.Vezes.toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1})+'×':c.Conectada&&tem('barraZoom')?Math.round((c.Zoom||0)*100)+'%':'');
- for(const [x,on] of [['contraluz',c.Contraluz],['menu',c.MenuAberto],['dormir',c.Dormindo]])atr($('#f'+x),'aria-pressed',!!on);
+ for(const [x,on] of [['contraluz',c.Contraluz],['seguir',c.Seguindo],['menu',c.MenuAberto],['dormir',c.Dormindo]])atr($('#f'+x),'aria-pressed',!!on);
  texto($('#fimagem'),c.Conectada&&tem('imagem')?'Imagem '+({viva:'viva',suave:'suave'}[c.Imagem]||'padrão'):'Imagem');
  if(av!==medida){medida=av;ajusta()}
 
@@ -397,7 +404,7 @@ for(const [id,pronto] of [['#enome',()=>$('#enome').blur()],['#ip',conecta],['#p
 $('#btesta').onclick=()=>{folha=null;manda('testar')};
 $('#tpara').onclick=()=>manda('pararTeste');$('#tfecha').onclick=()=>manda('fecharTeste');
 $('#tcopia').onclick=e=>{manda('copiar',{V:E.Teste.Relatorio});const b=e.currentTarget;b.textContent='Copiado';setTimeout(()=>b.textContent='Copiar',2000)};
-addEventListener('keydown',e=>{if(e.key==='Escape'){if(document.activeElement)document.activeElement.blur();if(folha)abre(null)}});
+addEventListener('keydown',e=>{if(e.key==='Escape'){if(document.activeElement)document.activeElement.blur();if(folha)abre(null);else if(E&&E.Gravando){manda('tecla',{K:'Dividir',D:true});manda('tecla',{K:'Dividir',D:false})}}});
 
 /* ---------- cabe sempre na janela, sem rolagem: as teclas esticam e só encolhe quando falta espaço ---------- */
 const ajusta=()=>{const app=$('#app'),W=innerWidth,H=innerHeight;let melhor=null;app.style.zoom=1;app.style.height='auto';
